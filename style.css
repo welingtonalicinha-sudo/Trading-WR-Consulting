@@ -1,0 +1,75 @@
+:root{--bg:#0d1117;--panel:#161b22;--line:#2a313c;--ink:#e6edf3;--muted:#8b949e;--up:#26a69a;--down:#ef5350;--acc:#f0b90b;--blue:#58a6ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:6}
+h1{font-size:17px;margin:0;font-weight:600}
+h2{font-size:16px;margin:22px 0 8px}
+input,select,button,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:6px 10px}
+button{cursor:pointer}
+button.on{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+#sym{width:7em;text-transform:uppercase;font-weight:600}
+.quote{font-variant-numeric:tabular-nums;font-size:15px}
+.quote b{font-size:18px}
+.app{display:grid;grid-template-columns:170px minmax(0,1fr);max-width:1500px;margin:0 auto}
+nav{display:flex;flex-direction:column;gap:4px;padding:12px 8px;position:sticky;top:61px;align-self:start}
+nav button{text-align:left;border:0;background:transparent;color:var(--muted);padding:10px 12px}
+nav button.on{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:inset 3px 0 0 var(--acc)}
+main{padding:8px 14px 48px;min-height:80vh}
+section[data-pane]{display:none}
+section[data-pane].show{display:block}
+#chartBox.hide{display:none}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.seg{display:flex;gap:4px;flex-wrap:wrap}
+.seg button{padding:6px 9px}
+#chartWrap{position:relative}
+#chart{height:48vh;min-height:280px}
+#rsi{height:110px;border-top:1px solid var(--line)}
+#fchart{height:200px}
+#legend{position:absolute;left:8px;top:6px;z-index:3;font-size:13px;color:var(--muted);pointer-events:none}
+#legend b{color:var(--ink)}
+.status{font-size:13px;color:var(--muted);margin:6px 0}
+.err{color:var(--down)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--muted);font-weight:500}
+td.name,th.name{text-align:left;position:sticky;left:0;background:var(--bg)}
+tr.tot td{font-weight:600;border-top:2px solid var(--line)}
+#radar tbody tr{cursor:pointer}
+#radar tbody tr:hover td{background:var(--panel)}
+.pos{color:var(--up)}.neg{color:var(--down)}.dim{color:var(--muted)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin:14px 0}
+.kpi{background:var(--panel);border-radius:10px;padding:10px 12px}
+.kpi span{display:block;font-size:12px;color:var(--muted)}
+.kpi b{font-size:20px;font-variant-numeric:tabular-nums}
+.kpi small{display:block;font-size:12px;color:var(--muted)}
+.bars{display:grid;gap:6px}
+.brow{display:grid;grid-template-columns:5.5em 1fr 4em;gap:8px;align-items:center;font-size:13px}
+.brow i{display:flex;height:12px;border-radius:3px;overflow:hidden;background:var(--line)}
+.brow i em{display:block;height:100%}
+.brow i em.s{background:var(--blue)}.brow i em.f{background:#d2a8ff}
+.brow.mexc span:first-child{color:var(--acc)}
+ul.read{margin:0;padding-left:18px}
+ul.read li{margin:4px 0}
+.rctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px;color:var(--muted)}
+.rctl input{width:5.5em}
+textarea{width:100%;min-height:220px;resize:vertical}
+.note{font-size:12px;color:var(--muted);margin-top:6px}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.links a{color:var(--blue);background:var(--panel);border-radius:8px;padding:8px 12px;text-decoration:none}
+.meter{height:12px;border-radius:6px;background:var(--down);overflow:hidden;margin:6px 0}
+.meter em{display:block;height:100%;background:var(--up)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{font-size:14px;min-height:36px}
+@media(max-width:900px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  nav{flex-direction:row;overflow-x:auto;position:sticky;top:61px;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:6px 8px}
+  nav button{flex:none;padding:8px 12px}
+  nav button.on{box-shadow:inset 0 -3px 0 var(--acc)}
+  main{padding:6px 10px 48px}
+  #chart{height:42vh}
+  header{position:static}
+  nav{top:0}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
