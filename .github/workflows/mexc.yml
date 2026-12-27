@@ -1,0 +1,33 @@
+name: Dados da MEXC
+# A cada 10 minutos busca dados públicos da MEXC e grava mexc.json no ramo "data".
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/mexc.mjs', '.github/workflows/mexc.yml']
+permissions:
+  contents: write
+concurrency:
+  group: mexc
+  cancel-in-progress: true
+jobs:
+  buscar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node tools/mexc.mjs
+      - name: Publicar no ramo data
+        run: |
+          cd out
+          git init -q -b data
+          git config user.name "painel-bot"
+          git config user.email "painel-bot@users.noreply.github.com"
+          git add mexc.json
+          git commit -q -m "Dados da MEXC"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

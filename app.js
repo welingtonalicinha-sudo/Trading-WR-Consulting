@@ -42,6 +42,23 @@ const miss = () => Object.assign(new Error('sem par'), {kind:'missing'});
 const anyOf = async urls => { let err; for (const u of urls) { try { return await getJSON(u); } catch (e) { err = e; } } throw err; };
 const WHY = {missing:'não listado', blocked:'sem acesso', timeout:'sem resposta', server:'erro na corretora'};
 
+/* ---------- MEXC pelo robô do GitHub (a MEXC bloqueia leitura direta pelo navegador) ---------- */
+const RELAY_URL = 'https://raw.githubusercontent.com/welingtonalicinha-sudo/Trading-WR-Consulting/data/mexc.json';
+let relay = null, relayAt = 0;
+async function mexcRelay() {
+  if (relay && Date.now() - relayAt < 60e3) return relay;
+  relay = await getJSON(RELAY_URL + '?t=' + Math.floor(Date.now()/60e3), 15000); relayAt = Date.now(); return relay;
+}
+const ageMin = at => Math.max(0, Math.round((Date.now() - at)/60e3));
+async function viaRelay(direct, fromRelay) {
+  try { return await direct(); }
+  catch (e) {
+    if (e.kind !== 'blocked' && e.kind !== 'timeout') throw e;
+    let j; try { j = await mexcRelay(); } catch (e2) { throw e; }
+    const r = fromRelay(j); if (!r) throw miss(); r.age = ageMin(j.at); return r;
+  }
+}
+
 /* ---------- dados 24h por corretora ---------- */
 let binFundInfo = null;
 const ADP = {
@@ -118,9 +135,11 @@ const ADP = {
     }
   },
   MEXC: {
-    async spot(b) { const j = await getJSON(`https://api.mexc.com/api/v3/ticker/24hr?symbol=${b}USDT`);
+    async spot(b) { return viaRelay(() => this.spotDirect(b), j => { const x = j.spot && j.spot[b]; return x && {price:x.p, vol:x.v, chg:chgOf(x.p, x.o), bid:x.b, ask:x.a}; }); },
+    async perp(b) { return viaRelay(() => this.perpDirect(b), j => { const x = j.perp && j.perp[b]; return x && {price:x.p, vol:x.v, chg:x.chg, oi:x.oi, funding:x.f, hrs:x.hrs || 8, next:x.next, bid:x.b, ask:x.a}; }); },
+    async spotDirect(b) { const j = await getJSON(`https://api.mexc.com/api/v3/ticker/24hr?symbol=${b}USDT`);
       return {price:num(j.lastPrice), vol:num(j.quoteVolume), chg:chgOf(num(j.lastPrice), num(j.openPrice)), bid:num(j.bidPrice), ask:num(j.askPrice)}; },
-    async perp(b) {
+    async perpDirect(b) {
       const s = `${b}_USDT`;
       const t = await anyOf([`https://contract.mexc.com/api/v1/contract/ticker?symbol=${s}`, `https://futures.mexc.com/api/v1/contract/ticker?symbol=${s}`]);
       const d = t.data; if (!d || Array.isArray(d)) throw miss();
@@ -386,7 +405,13 @@ const RADAR = {
         chg:num(x.change_percentage) != null ? num(x.change_percentage)/100 : null, vol:num(x.volume_24h_quote), bid:num(x.highest_bid), ask:num(x.lowest_ask)}; });
   },
   async MEXC() {
-    const j = await anyOf(['https://contract.mexc.com/api/v1/contract/ticker', 'https://futures.mexc.com/api/v1/contract/ticker']);
+    let j;
+    try { j = await anyOf(['https://contract.mexc.com/api/v1/contract/ticker', 'https://futures.mexc.com/api/v1/contract/ticker']); }
+    catch (e) {
+      if (e.kind !== 'blocked' && e.kind !== 'timeout') throw e;
+      const rj = await mexcRelay().catch(() => { throw e; });
+      return Object.entries(rj.perp || {}).map(([b, x]) => ({b, f:x.f, hrs:x.hrs, next:x.next, chg:x.chg, vol:x.v, bid:x.b, ask:x.a, fromRelay:true}));
+    }
     return (j.data || []).filter(x => /_USDT$/.test(x.symbol)).map(x => ({b:x.symbol.replace(/_USDT$/, ''), sym:x.symbol, f:num(x.fundingRate), hrs:null, next:null,
       chg:num(x.riseFallRate), vol:num(x.amount24), bid:num(x.bid1), ask:num(x.ask1)}));
   }
@@ -409,7 +434,7 @@ async function loadRadar() {
   await Promise.all(EXS.map(async ex => {
     try {
       const rows = (await RADAR[ex]()).filter(r => r.f != null && Math.abs(r.f) >= lim && (r.vol || 0) >= minVol);
-      if (DETAIL[ex]) await Promise.all(rows.slice(0, 25).map(r => DETAIL[ex](r).catch(() => {})));
+      if (DETAIL[ex]) await Promise.all(rows.filter(r => !r.fromRelay).slice(0, 25).map(r => DETAIL[ex](r).catch(() => {})));
       rows.forEach(r => { r.ex = ex; r.hrs = r.hrs || 8; r.next = r.next || nextAligned(r.hrs); out.push(r); });
     } catch (e) { errs[ex] = WHY[e.kind] || 'erro'; }
   }));
@@ -439,7 +464,7 @@ function totals() {
   return {L, sv, pv, oi, wf, price:p && p.price, chg:p && p.chg, src:ref.ex ? src + (ref.perp ? ' perpétuo' : ' spot') : (D.rows.Binance && D.rows.Binance.perp ? 'Binance perpétuo' : 'Binance spot')};
 }
 const pend = L => L.some(r => r.pending);
-const whyCell = w => `<td class="${w === 'ok' ? 'pos' : /acesso|resposta/.test(w) ? 'neg' : 'dim'}">${w}</td>`;
+const whyCell = w => `<td class="${/^ok/.test(w) ? 'pos' : /acesso|resposta/.test(w) ? 'neg' : 'dim'}">${w}</td>`;
 
 function render() {
   const T = totals(), L = T.L, X = D.extras;
@@ -458,7 +483,7 @@ function render() {
   // Spot
   $('tSpot').innerHTML = '<thead><tr><th class="name">Corretora</th><th>Preço</th><th>Var. 24h</th><th>Volume 24h</th><th>Spread</th><th>Situação</th></tr></thead><tbody>' +
     L.map(r => r.pending ? `<tr><td class="name">${r.ex}</td><td colspan="5" class="dim" style="text-align:left">buscando…</td></tr>` : r.spot ?
-      `<tr><td class="name">${r.ex}</td><td>${px(r.spot.price)}</td><td class="${cls(r.spot.chg)}">${pct(r.spot.chg)}</td><td>${usd(r.spot.vol)}</td><td>${pct(spreadOf(r.spot.bid, r.spot.ask))}</td>${whyCell('ok')}</tr>` :
+      `<tr><td class="name">${r.ex}</td><td>${px(r.spot.price)}</td><td class="${cls(r.spot.chg)}">${pct(r.spot.chg)}</td><td>${usd(r.spot.vol)}</td><td>${pct(spreadOf(r.spot.bid, r.spot.ask))}</td>${whyCell(r.spot.age != null ? 'ok, há ' + r.spot.age + ' min' : 'ok')}</tr>` :
       `<tr><td class="name">${r.ex}</td><td>—</td><td>—</td><td>—</td><td>—</td>${whyCell(r.perp && r.sWhy === 'não listado' ? 'só perpétuo' : r.sWhy)}</tr>`).join('') +
     `<tr class="tot"><td class="name">Total</td><td></td><td></td><td>${usd(T.sv)}</td><td></td><td></td></tr></tbody>`;
   $('spotKpis').innerHTML = kpi('Compra a mercado 24h', X.takerSpot != null ? br((X.takerSpot*100).toFixed(0)) + '%' : '—', 'Binance spot; acima de 50% = compradores agressivos', X.takerSpot == null ? '' : X.takerSpot > .52 ? 'pos' : X.takerSpot < .48 ? 'neg' : '');
@@ -468,7 +493,7 @@ function render() {
     L.map(r => { if (r.pending) return `<tr><td class="name">${r.ex}</td><td colspan="7" class="dim" style="text-align:left">buscando…</td></tr>`;
       if (!r.perp) return `<tr><td class="name">${r.ex}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>${whyCell(r.spot && r.pWhy === 'não listado' ? 'só spot' : r.pWhy)}</tr>`;
       const prem = r.spot ? chgOf(r.perp.price, r.spot.price) : null;
-      return `<tr><td class="name">${r.ex}${r.perp.alias ? ' <small class="dim">(' + esc(r.perp.alias) + ')</small>' : ''}</td><td>${px(r.perp.price)}</td><td class="${cls(r.perp.chg)}">${pct(r.perp.chg)}</td><td>${usd(r.perp.vol)}</td><td>${usd(r.perp.oi)}</td><td class="${cls(prem)}">${pct(prem)}</td><td>${pct(spreadOf(r.perp.bid, r.perp.ask))}</td>${whyCell('ok')}</tr>`; }).join('') +
+      return `<tr><td class="name">${r.ex}${r.perp.alias ? ' <small class="dim">(' + esc(r.perp.alias) + ')</small>' : ''}</td><td>${px(r.perp.price)}</td><td class="${cls(r.perp.chg)}">${pct(r.perp.chg)}</td><td>${usd(r.perp.vol)}</td><td>${usd(r.perp.oi)}</td><td class="${cls(prem)}">${pct(prem)}</td><td>${pct(spreadOf(r.perp.bid, r.perp.ask))}</td>${whyCell(r.perp.age != null ? 'ok, há ' + r.perp.age + ' min' : 'ok')}</tr>`; }).join('') +
     `<tr class="tot"><td class="name">Total</td><td></td><td></td><td>${usd(T.pv)}</td><td>${usd(T.oi)}</td><td></td><td></td><td></td></tr></tbody>`;
   $('perpKpis').innerHTML = kpi('Contas long', X.longAcc != null ? br((X.longAcc*100).toFixed(0)) + '%' : '—', X.lsSrc ? 'todas as contas · ' + X.lsSrc : '') +
     kpi('Top traders long', X.topLong != null ? br((X.topLong*100).toFixed(0)) + '%' : '—', 'maiores contas · Binance') +
