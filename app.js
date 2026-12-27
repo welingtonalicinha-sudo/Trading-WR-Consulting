@@ -5,7 +5,7 @@ window.onerror = function (m, s, l) {
 };
 {
 const TABS = ['resumo','spot','perp','funding','social','notas'];
-const TFS = ['5m','15m','1h','4h','1d'];
+const TFS = ['5m','15m','1h','2h','4h','1d','1w','1M'];
 const EMAS = [{p:9,c:'#f0b90b'},{p:21,c:'#58a6ff'},{p:50,c:'#d2a8ff'},{p:200,c:'#ff7b72'}];
 const EXS = ['Binance','OKX','Bybit','Bitget','Gate','MEXC'];
 const st = {sym:'BTC', tf:'1h', ex:'Binance', tab:'resumo', emaOn:{9:true,21:true,50:true,200:false}};
@@ -165,49 +165,72 @@ async function perpOf(ex, b) {
 }
 
 /* ---------- velas ---------- */
+/* intervalo nativo de cada corretora; {base, agg} = montar a partir de um intervalo menor */
+const A2H = {base:'1h'}, AW = {base:'1d'}, AM = {base:'1d'};
 const TFMAP = {
-  'Binance':{'5m':'5m','15m':'15m','1h':'1h','4h':'4h','1d':'1d'},
-  'OKX':{'5m':'5m','15m':'15m','1h':'1H','4h':'4H','1d':'1Dutc'},
-  'Bybit':{'5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'},
-  'Bitget|spot':{'5m':'5min','15m':'15min','1h':'1h','4h':'4h','1d':'1day'},
-  'Bitget|perp':{'5m':'5m','15m':'15m','1h':'1H','4h':'4H','1d':'1D'},
-  'Gate':{'5m':'5m','15m':'15m','1h':'1h','4h':'4h','1d':'1d'},
-  'MEXC|spot':{'5m':'5m','15m':'15m','1h':'60m','4h':'4h','1d':'1d'},
-  'MEXC|perp':{'5m':'Min5','15m':'Min15','1h':'Min60','4h':'Hour4','1d':'Day1'}
+  'Binance':{'5m':'5m','15m':'15m','1h':'1h','2h':'2h','4h':'4h','1d':'1d','1w':'1w','1M':'1M'},
+  'OKX':{'5m':'5m','15m':'15m','1h':'1H','2h':'2H','4h':'4H','1d':'1Dutc','1w':'1Wutc','1M':'1Mutc'},
+  'Bybit':{'5m':'5','15m':'15','1h':'60','2h':'120','4h':'240','1d':'D','1w':'W','1M':'M'},
+  'Bitget|spot':{'5m':'5min','15m':'15min','1h':'1h','2h':A2H,'4h':'4h','1d':'1day','1w':'1week','1M':AM},
+  'Bitget|perp':{'5m':'5m','15m':'15m','1h':'1H','2h':A2H,'4h':'4H','1d':'1D','1w':'1W','1M':AM},
+  'Gate':{'5m':'5m','15m':'15m','1h':'1h','2h':A2H,'4h':'4h','1d':'1d','1w':AW,'1M':AM},
+  'MEXC|spot':{'5m':'5m','15m':'15m','1h':'60m','2h':A2H,'4h':'4h','1d':'1d','1w':'1W','1M':'1M'},
+  'MEXC|perp':{'5m':'Min5','15m':'Min15','1h':'Min60','2h':A2H,'4h':'Hour4','1d':'Day1','1w':'Week1','1M':'Month1'}
 };
-const TFSEC = {'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
+const TFSEC = {'5m':300,'15m':900,'1h':3600,'2h':7200,'4h':14400,'1d':86400,'1w':604800,'1M':2678400};
 const tfFor = (ex, m, tf) => (TFMAP[ex + '|' + m] || TFMAP[ex])[tf];
+/* junta velas menores em 2h, semana (segunda 00:00 UTC) ou mês do calendário */
+function bucketOf(t, tf) {
+  if (tf === '2h') return Math.floor(t/7200)*7200;
+  const d = new Date(t*1000);
+  if (tf === '1M') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)/1000;
+  if (tf === '1w') return Math.floor(t/86400)*86400 - ((d.getUTCDay() + 6) % 7)*86400;
+  return t;
+}
+function aggregate(k, tf) {
+  const out = [];
+  for (const x of k) {
+    const t = bucketOf(x.time, tf), y = out[out.length-1];
+    if (y && y.time === t) { y.high = Math.max(y.high, x.high); y.low = Math.min(y.low, x.low); y.close = x.close; y.vol = (y.vol || 0) + (x.vol || 0); }
+    else out.push({time:t, open:x.open, high:x.high, low:x.low, close:x.close, vol:x.vol});
+  }
+  return out;
+}
 const C = (t, o, h, l, c, v) => ({time:Math.floor(num(t)), open:num(o), high:num(h), low:num(l), close:num(c), vol:num(v)});
-async function candles(ex, m, b, tf) {
+async function candles(ex, m, b, tf, limit = 500) {
   const i = tfFor(ex, m, tf);
+  if (i && typeof i === 'object') {
+    const k = (await candles(ex, m, b, i.base, 1000)).filter(x => x.close != null).sort((a, z) => a.time - z.time);
+    return aggregate(k, tf);
+  }
   if (ex === 'Binance') {
-    const u = m === 'perp' ? `https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=${i}&limit=500` : `https://api.binance.com/api/v3/klines?symbol=${b}USDT&interval=${i}&limit=500`;
+    const u = m === 'perp' ? `https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=${i}&limit=${limit}` : `https://api.binance.com/api/v3/klines?symbol=${b}USDT&interval=${i}&limit=${limit}`;
     return (await getJSON(u)).map(k => C(k[0]/1000, k[1], k[2], k[3], k[4], k[7]));
   }
   if (ex === 'OKX') {
-    const j = await getJSON(`https://www.okx.com/api/v5/market/candles?instId=${b}-USDT${m === 'perp' ? '-SWAP' : ''}&bar=${i}&limit=300`);
+    const j = await getJSON(`https://www.okx.com/api/v5/market/candles?instId=${b}-USDT${m === 'perp' ? '-SWAP' : ''}&bar=${i}&limit=${Math.min(limit, 300)}`);
     return (j.data || []).map(k => C(k[0]/1000, k[1], k[2], k[3], k[4], k[7] != null ? k[7] : k[6]));
   }
   if (ex === 'Bybit') {
-    const j = await getJSON(`https://api.bybit.com/v5/market/kline?category=${m === 'perp' ? 'linear' : 'spot'}&symbol=${b}USDT&interval=${i}&limit=500`);
+    const j = await getJSON(`https://api.bybit.com/v5/market/kline?category=${m === 'perp' ? 'linear' : 'spot'}&symbol=${b}USDT&interval=${i}&limit=${limit}`);
     return ((j.result && j.result.list) || []).map(k => C(k[0]/1000, k[1], k[2], k[3], k[4], k[6]));
   }
   if (ex === 'Bitget') {
-    const u = m === 'perp' ? `https://api.bitget.com/api/v2/mix/market/candles?symbol=${b}USDT&productType=USDT-FUTURES&granularity=${i}&limit=500`
-                           : `https://api.bitget.com/api/v2/spot/market/candles?symbol=${b}USDT&granularity=${i}&limit=500`;
+    const u = m === 'perp' ? `https://api.bitget.com/api/v2/mix/market/candles?symbol=${b}USDT&productType=USDT-FUTURES&granularity=${i}&limit=${limit}`
+                           : `https://api.bitget.com/api/v2/spot/market/candles?symbol=${b}USDT&granularity=${i}&limit=${limit}`;
     return ((await getJSON(u)).data || []).map(k => C(k[0]/1000, k[1], k[2], k[3], k[4], k[6] != null ? k[6] : k[5]));
   }
   if (ex === 'Gate') {
-    if (m === 'perp') return (await getJSON(`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${b}_USDT&interval=${i}&limit=500`)).map(k => C(k.t, k.o, k.h, k.l, k.c, k.sum));
-    return (await getJSON(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${b}_USDT&interval=${i}&limit=500`)).map(k => C(k[0], k[5], k[3], k[4], k[2], k[1]));
+    if (m === 'perp') return (await getJSON(`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${b}_USDT&interval=${i}&limit=${limit}`)).map(k => C(k.t, k.o, k.h, k.l, k.c, k.sum));
+    return (await getJSON(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${b}_USDT&interval=${i}&limit=${limit}`)).map(k => C(k[0], k[5], k[3], k[4], k[2], k[1]));
   }
   if (ex === 'MEXC') {
     if (m === 'perp') {
-      const end = Math.floor(Date.now()/1000), start = end - TFSEC[tf]*500, q = `${b}_USDT?interval=${i}&start=${start}&end=${end}`;
+      const end = Math.floor(Date.now()/1000), start = end - TFSEC[tf]*limit, q = `${b}_USDT?interval=${i}&start=${start}&end=${end}`;
       const j = await anyOf([`https://contract.mexc.com/api/v1/contract/kline/${q}`, `https://futures.mexc.com/api/v1/contract/kline/${q}`]);
       const d = j.data || {}; return (d.time || []).map((t, n) => C(t, d.open[n], d.high[n], d.low[n], d.close[n], d.amount[n]));
     }
-    return (await getJSON(`https://api.mexc.com/api/v3/klines?symbol=${b}USDT&interval=${i}&limit=500`)).map(k => C(k[0]/1000, k[1], k[2], k[3], k[4], k[7]));
+    return (await getJSON(`https://api.mexc.com/api/v3/klines?symbol=${b}USDT&interval=${i}&limit=${limit}`)).map(k => C(k[0]/1000, k[1], k[2], k[3], k[4], k[7]));
   }
   return [];
 }
