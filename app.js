@@ -134,6 +134,17 @@ const ADP = {
   }
 };
 
+/* contratos com prefixo 1000 (ex.: 1000PEPE) na Binance, Bybit e Bitget */
+async function perpOf(ex, b) {
+  try { return await ADP[ex].perp(b); }
+  catch (e) {
+    if (e.kind !== 'missing' || !['Binance','Bybit','Bitget'].includes(ex) || /^1000/.test(b)) throw e;
+    let r; try { r = await ADP[ex].perp('1000' + b); } catch (e2) { throw e; }
+    ['price','mark','bid','ask'].forEach(k => { if (r[k] != null) r[k] /= 1000; });
+    r.alias = '1000' + b; return r;
+  }
+}
+
 /* ---------- velas ---------- */
 const TFMAP = {
   'Binance':{'5m':'5m','15m':'15m','1h':'1h','4h':'4h','1d':'1d'},
@@ -217,7 +228,7 @@ const mkt = () => st.tab === 'spot' ? 'spot' : 'perp';
 function legend(d) {
   const k = d || D.candles[D.candles.length-1]; if (!k) { $('legend').textContent = ''; return; }
   const ch = chgOf(k.close, k.open);
-  $('legend').innerHTML = `<b>${esc(st.sym)}/USDT</b> ${esc(st.ex)} ${mkt() === 'perp' ? 'perpétuo' : 'spot'} · ${st.tf} &nbsp; A ${px(k.open)} M ${px(k.high)} m ${px(k.low)} F <span class="${cls(ch)}">${px(k.close)} ${pct(ch)}</span>`;
+  $('legend').innerHTML = `<b>${esc(st.sym)}/USDT</b> ${esc(D.chartEx || st.ex)} ${mkt() === 'perp' ? 'perpétuo' : 'spot'} · ${st.tf} &nbsp; A ${px(k.open)} M ${px(k.high)} m ${px(k.low)} F <span class="${cls(ch)}">${px(k.close)} ${pct(ch)}</span>`;
 }
 function drawChart(keep) {
   if (!chart) return;
@@ -234,16 +245,32 @@ function drawChart(keep) {
 
 /* ---------- carregamento ---------- */
 let candleErr = '', allFailed = false, loadingRows = false;
+function chartOrder(m) {
+  const vol = ex => { const r = D.rows[ex] || {}; const x = m === 'perp' ? r.perp : r.spot; return x ? x.vol || 0 : -1; };
+  return [st.ex, ...EXS.filter(e => e !== st.ex).sort((a, z) => vol(z) - vol(a))];
+}
 async function loadCandles(keep) {
-  const m = mkt(), ex = st.ex, b = st.sym, tf = st.tf;
-  try {
-    const k = (await candles(ex, m, b, tf)).filter(x => x.close != null).sort((a, z) => a.time - z.time);
-    if (b !== st.sym || ex !== st.ex || m !== mkt()) return;
-    if (!k.length) throw miss();
-    D.candles = k; candleErr = ''; drawChart(keep);
-  } catch (e) {
-    if (b !== st.sym) return;
-    candleErr = `${ex} ${m === 'perp' ? 'perpétuo' : 'spot'} ${e.kind === 'missing' ? 'não tem ' + b : 'não respondeu (' + e.message + ')'}. Escolha outra corretora acima do gráfico.`;
+  const m = mkt(), b = st.sym, tf = st.tf, want = st.ex;
+  let got = null, firstErr = null;
+  for (const ex of chartOrder(m)) {
+    const r = D.rows[ex];
+    if (ex !== want && r && !r.pending && !(m === 'perp' ? r.perp : r.spot)) continue;
+    const alias = m === 'perp' && r && r.perp && r.perp.alias, scale = alias ? 1/1000 : 1;
+    try {
+      let k = (await candles(ex, m, alias || b, tf)).filter(x => x.close != null).sort((a, z) => a.time - z.time);
+      if (!k.length) throw miss();
+      if (scale !== 1) k = k.map(x => ({...x, open:x.open*scale, high:x.high*scale, low:x.low*scale, close:x.close*scale}));
+      got = {ex, k}; break;
+    } catch (e) { if (ex === want) firstErr = e; }
+  }
+  if (b !== st.sym || m !== mkt() || want !== st.ex || tf !== st.tf) return;
+  const lbl = `${want} ${m === 'perp' ? 'perpétuo' : 'spot'}`;
+  if (got) {
+    D.candles = got.k; D.chartEx = got.ex;
+    candleErr = got.ex !== want ? `${lbl} ${firstErr && firstErr.kind === 'missing' ? 'não tem ' + b : 'não respondeu'}; mostrando ${got.ex}.` : '';
+    drawChart(keep);
+  } else {
+    candleErr = `Nenhuma corretora tem gráfico ${m === 'perp' ? 'de perpétuo' : 'spot'} de ${b}${m === 'spot' ? '. Veja a aba Perpétuo.' : '.'}`;
     if (!keep) { D.candles = []; drawChart(); }
   }
   $('chartNote').textContent = candleErr; render();
@@ -252,7 +279,7 @@ async function loadRows() {
   const b = st.sym; if (loadingRows) return; loadingRows = true;
   if (D.rowsSym !== b) { D.rows = {}; EXS.forEach(ex => D.rows[ex] = {pending:true}); D.rowsSym = b; render(); }
   await Promise.all(EXS.map(async ex => {
-    const [s, p] = await Promise.allSettled([ADP[ex].spot(b), ADP[ex].perp(b)]);
+    const [s, p] = await Promise.allSettled([ADP[ex].spot(b), perpOf(ex, b)]);
     const kinds = [s, p].map(x => x.status === 'rejected' ? (x.reason && x.reason.kind) || 'blocked' : null);
     const row = {spot:s.status === 'fulfilled' ? s.value : null, perp:p.status === 'fulfilled' ? p.value : null, sWhy:WHY[kinds[0]] || 'ok', pWhy:WHY[kinds[1]] || 'ok'};
     if (D.rowsSym === b) { D.rows[ex] = row; render(); }
@@ -262,6 +289,7 @@ async function loadRows() {
   D.updated = new Date();
   allFailed = EXS.every(ex => /acesso|resposta/.test(D.rows[ex].sWhy) && /acesso|resposta/.test(D.rows[ex].pWhy));
   render();
+  if (!D.candles.length || (D.chartEx && D.chartEx !== st.ex)) loadCandles();
 }
 async function loadExtras() {
   const b = st.sym, s = b + 'USDT', x = {};
@@ -407,15 +435,15 @@ function totals() {
   const fw = L.filter(r => r.perp && r.perp.funding != null && r.perp.oi);
   const wf = fw.length ? sum(fw.map(r => r.perp.funding*r.perp.oi)) / sum(fw.map(r => r.perp.oi)) : null;
   const ref = (D.rows.Binance && (D.rows.Binance.perp || D.rows.Binance.spot)) || (L.find(r => r.perp || r.spot) || {});
-  const p = ref.perp || ref.spot || ref;
-  return {L, sv, pv, oi, wf, price:p && p.price, chg:p && p.chg};
+  const p = ref.perp || ref.spot || ref, src = ref.ex || 'Binance';
+  return {L, sv, pv, oi, wf, price:p && p.price, chg:p && p.chg, src:ref.ex ? src + (ref.perp ? ' perpétuo' : ' spot') : (D.rows.Binance && D.rows.Binance.perp ? 'Binance perpétuo' : 'Binance spot')};
 }
 const pend = L => L.some(r => r.pending);
 const whyCell = w => `<td class="${w === 'ok' ? 'pos' : /acesso|resposta/.test(w) ? 'neg' : 'dim'}">${w}</td>`;
 
 function render() {
   const T = totals(), L = T.L, X = D.extras;
-  $('quote').innerHTML = T.price ? `<b>${px(T.price)}</b> <span class="${cls(T.chg)}">${pct(T.chg)}</span>` : '';
+  $('quote').innerHTML = T.price ? `<b>${px(T.price)}</b> <span class="${cls(T.chg)}">${pct(T.chg)}</span> <small class="dim">${esc(T.src)} · últimas 24h</small>` : '';
 
   // Resumo
   $('kpis').innerHTML = kpi('Preço', px(T.price), pct(T.chg) + ' em 24h', '') + kpi('Volume spot 24h', usd(T.sv)) + kpi('Volume futuros 24h', usd(T.pv),
@@ -431,16 +459,16 @@ function render() {
   $('tSpot').innerHTML = '<thead><tr><th class="name">Corretora</th><th>Preço</th><th>Var. 24h</th><th>Volume 24h</th><th>Spread</th><th>Situação</th></tr></thead><tbody>' +
     L.map(r => r.pending ? `<tr><td class="name">${r.ex}</td><td colspan="5" class="dim" style="text-align:left">buscando…</td></tr>` : r.spot ?
       `<tr><td class="name">${r.ex}</td><td>${px(r.spot.price)}</td><td class="${cls(r.spot.chg)}">${pct(r.spot.chg)}</td><td>${usd(r.spot.vol)}</td><td>${pct(spreadOf(r.spot.bid, r.spot.ask))}</td>${whyCell('ok')}</tr>` :
-      `<tr><td class="name">${r.ex}</td><td>—</td><td>—</td><td>—</td><td>—</td>${whyCell(r.sWhy)}</tr>`).join('') +
+      `<tr><td class="name">${r.ex}</td><td>—</td><td>—</td><td>—</td><td>—</td>${whyCell(r.perp && r.sWhy === 'não listado' ? 'só perpétuo' : r.sWhy)}</tr>`).join('') +
     `<tr class="tot"><td class="name">Total</td><td></td><td></td><td>${usd(T.sv)}</td><td></td><td></td></tr></tbody>`;
   $('spotKpis').innerHTML = kpi('Compra a mercado 24h', X.takerSpot != null ? br((X.takerSpot*100).toFixed(0)) + '%' : '—', 'Binance spot; acima de 50% = compradores agressivos', X.takerSpot == null ? '' : X.takerSpot > .52 ? 'pos' : X.takerSpot < .48 ? 'neg' : '');
 
   // Perpétuo
   $('tPerp').innerHTML = '<thead><tr><th class="name">Corretora</th><th>Preço</th><th>Var. 24h</th><th>Volume 24h</th><th>Open interest</th><th>Perp x spot</th><th>Spread</th><th>Situação</th></tr></thead><tbody>' +
     L.map(r => { if (r.pending) return `<tr><td class="name">${r.ex}</td><td colspan="7" class="dim" style="text-align:left">buscando…</td></tr>`;
-      if (!r.perp) return `<tr><td class="name">${r.ex}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>${whyCell(r.pWhy)}</tr>`;
+      if (!r.perp) return `<tr><td class="name">${r.ex}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>${whyCell(r.spot && r.pWhy === 'não listado' ? 'só spot' : r.pWhy)}</tr>`;
       const prem = r.spot ? chgOf(r.perp.price, r.spot.price) : null;
-      return `<tr><td class="name">${r.ex}</td><td>${px(r.perp.price)}</td><td class="${cls(r.perp.chg)}">${pct(r.perp.chg)}</td><td>${usd(r.perp.vol)}</td><td>${usd(r.perp.oi)}</td><td class="${cls(prem)}">${pct(prem)}</td><td>${pct(spreadOf(r.perp.bid, r.perp.ask))}</td>${whyCell('ok')}</tr>`; }).join('') +
+      return `<tr><td class="name">${r.ex}${r.perp.alias ? ' <small class="dim">(' + esc(r.perp.alias) + ')</small>' : ''}</td><td>${px(r.perp.price)}</td><td class="${cls(r.perp.chg)}">${pct(r.perp.chg)}</td><td>${usd(r.perp.vol)}</td><td>${usd(r.perp.oi)}</td><td class="${cls(prem)}">${pct(prem)}</td><td>${pct(spreadOf(r.perp.bid, r.perp.ask))}</td>${whyCell('ok')}</tr>`; }).join('') +
     `<tr class="tot"><td class="name">Total</td><td></td><td></td><td>${usd(T.pv)}</td><td>${usd(T.oi)}</td><td></td><td></td><td></td></tr></tbody>`;
   $('perpKpis').innerHTML = kpi('Contas long', X.longAcc != null ? br((X.longAcc*100).toFixed(0)) + '%' : '—', X.lsSrc ? 'todas as contas · ' + X.lsSrc : '') +
     kpi('Top traders long', X.topLong != null ? br((X.topLong*100).toFixed(0)) + '%' : '—', 'maiores contas · Binance') +
@@ -450,7 +478,7 @@ function render() {
   // Funding
   $('tFund').innerHTML = '<thead><tr><th class="name">Corretora</th><th>Funding</th><th>Intervalo</th><th>Equiv. 8h</th><th>Por dia</th><th>Próxima cobrança</th></tr></thead><tbody>' +
     L.map(r => { if (r.pending) return `<tr><td class="name">${r.ex}</td><td colspan="5" class="dim" style="text-align:left">buscando…</td></tr>`;
-      const p = r.perp; if (!p || p.funding == null) return `<tr><td class="name">${r.ex}</td><td colspan="5" class="dim" style="text-align:left">${r.pWhy === 'ok' ? 'sem funding' : r.pWhy}</td></tr>`;
+      const p = r.perp; if (!p || p.funding == null) return `<tr><td class="name">${r.ex}</td><td colspan="5" class="dim" style="text-align:left">${r.pWhy === 'ok' ? 'sem funding' : r.spot && r.pWhy === 'não listado' ? 'só spot' : r.pWhy}</td></tr>`;
       const h = p.hrs || 8, e8 = p.funding*8/h;
       return `<tr><td class="name">${r.ex}</td><td class="${cls(p.funding)}">${pct(p.funding, 4)}</td><td>${h}h</td><td class="${cls(e8)}">${pct(e8, 3)}</td><td class="${cls(e8)}">${pct(e8*3, 2)}</td><td data-next="${p.next || ''}">${countdown(p.next)}</td></tr>`; }).join('') +
     `<tr class="tot"><td class="name">Média (OI)</td><td class="${cls(T.wf)}">${pct(T.wf, 4)}</td><td></td><td></td><td></td><td></td></tr></tbody>`;
