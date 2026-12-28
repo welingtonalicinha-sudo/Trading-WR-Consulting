@@ -363,9 +363,30 @@ async function loadFundHist() {
   render();
 }
 
-/* ---------- social (CoinGecko, sem chave) ---------- */
+/* ---------- social (CoinGecko e Reddit, sem chave) ---------- */
+const SUBS = 'CryptoCurrency+CryptoMoonShots+altcoin+SatoshiStreetBets+CryptoMarkets+binance+memecoins';
+async function redditPosts(sym, name) {
+  const q = encodeURIComponent(`"${sym}" OR "$${sym}"` + (name && name.toUpperCase() !== sym ? ` OR "${name}"` : ''));
+  const j = await getJSON(`https://www.reddit.com/r/${SUBS}/search.json?q=${q}&restrict_sr=1&sort=new&t=week&limit=100&raw_json=1`, 12000);
+  const now = Date.now()/1000;
+  const posts = ((j.data && j.data.children) || []).map(c => c.data).filter(p => p && p.title);
+  return {week:posts.length, day:posts.filter(p => now - p.created_utc < 86400).length,
+    top:posts.slice(0, 3).map(p => ({t:String(p.title).slice(0, 140), sub:p.subreddit, url:String(p.permalink || '').startsWith('/r/') ? 'https://www.reddit.com' + p.permalink : ''}))};
+}
+function socialText(S) {
+  const out = [], R = S.reddit;
+  out.push(S.trending >= 0 ? `Está em alta nas buscas do CoinGecko: ${S.trending + 1}º lugar no trending das últimas 24h.` : 'Não está entre os mais buscados do CoinGecko nas últimas 24h.');
+  if (S.up != null) out.push(`${S.up.toFixed(0)}% dos votos de usuários do CoinGecko são otimistas${S.up >= 70 ? ', sentimento bem positivo' : S.up <= 40 ? ', sentimento negativo' : ''}.`);
+  if (R) out.push(R.week ? `No Reddit, ${R.week} post${R.week > 1 ? 's' : ''} nos fóruns de cripto em 7 dias, ${R.day} nas últimas 24h${R.week >= 30 ? ': bastante conversa' : R.week >= 8 ? ': conversa moderada' : ': pouca conversa'}.` : 'No Reddit, nenhum post nos fóruns de cripto nos últimos 7 dias.');
+  else out.push('O Reddit não respondeu agora.');
+  const hot = (S.trending >= 0 ? 2 : 0) + (R && R.day >= 5 ? 2 : R && R.week >= 8 ? 1 : 0) + (S.up >= 70 ? 1 : 0);
+  out.unshift(`<b>Movimento social ${hot >= 3 ? 'alto' : hot >= 1 ? 'moderado' : 'fraco'}</b>, pelo que dá para medir sem chave.`);
+  return out.join(' ');
+}
+const redditList = R => R && R.top.length ? '<ul class="read">' + R.top.map(p => `<li>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:var(--blue)">${esc(p.t)}</a>` : esc(p.t)} <span class="dim">r/${esc(p.sub)}</span></li>`).join('') + '</ul>' : '';
+const SOC_NOTE = '<div class="note">Fontes: CoinGecko (buscas, votos, seguidores) e Reddit (posts nos fóruns de cripto). Menções no X e vídeos no YouTube precisam de chave paga e ainda não entram aqui.</div>';
 async function loadSocial(force) {
-  const b = st.sym, key = 'cg-' + b;
+  const b = st.sym, key = 'cg2-' + b;
   try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (!force && c && Date.now() - c.at < 10*60e3) { D.social = c; render(); return; } } catch (e) {}
   D.social = {loading:true, sym:b}; render();
   try {
@@ -383,6 +404,7 @@ async function loadSocial(force) {
       circ:num(md.circulating_supply), total:num(md.total_supply), max:num(md.max_supply), athChg:num(md.ath_change_percentage && md.ath_change_percentage.usd),
       twName:ln.twitter_screen_name || '', home:(ln.homepage || []).find(u => /^https:\/\//.test(u)) || '', cats:(coin.categories || []).filter(Boolean).slice(0, 4),
       trending:trend.findIndex(i => String(i.symbol).toUpperCase() === b), trend:trend.slice(0, 10).map(i => ({s:String(i.symbol).toUpperCase(), n:i.name}))};
+    out.reddit = await redditPosts(b, coin.name).catch(() => null);
     try { localStorage.setItem(key, JSON.stringify(out)); } catch (e) {}
     if (b === st.sym) { D.social = out; render(); }
   } catch (e) {
@@ -569,7 +591,7 @@ function socialHTML() {
   if (S.loading) return '<h2>Movimentação social</h2><div class="dim">Buscando no CoinGecko…</div>' + links;
   if (S.err) return `<h2>Movimentação social</h2><div class="err">${esc(S.err)}</div><button id="socRetry">Tentar de novo</button>` + links;
   const circ = S.circ && (S.max || S.total) ? S.circ/(S.max || S.total) : null;
-  return `<h2>Movimentação social de ${esc(S.name)}</h2>` +
+  return `<h2>Movimentação social de ${esc(S.name)}</h2><p>${socialText(S)}</p>` +
     `<div class="kpis">${kpi('No trending do CoinGecko', S.trending >= 0 ? (S.trending + 1) + 'º lugar' : 'Não', 'buscas das últimas 24h', S.trending >= 0 ? 'pos' : '')}` +
     kpi('Sentimento CoinGecko', S.up != null ? br(S.up.toFixed(0)) + '% otimista' : '—', 'votos de usuários', S.up == null ? '' : S.up >= 60 ? 'pos' : S.up <= 40 ? 'neg' : '') +
     kpi('Usuários acompanhando', S.watch != null ? S.watch.toLocaleString('pt-BR') : '—', 'listas no CoinGecko') +
@@ -579,22 +601,19 @@ function socialHTML() {
     `${kpi('Em circulação', circ != null ? br((circ*100).toFixed(1)) + '%' : '—', 'da oferta ' + (S.max ? 'máxima' : 'total'), circ != null && circ < 0.3 ? 'neg' : '')}${kpi('Distância da máxima', S.athChg != null ? br(S.athChg.toFixed(0)) + '%' : '—', '', 'neg')}</div>` +
     (S.cats.length ? `<div class="note">Categorias: ${S.cats.map(esc).join(', ')}</div>` : '') + links +
     (S.trend.length ? `<h2>Em alta no CoinGecko agora</h2><div class="chips">${S.trend.map(t => `<button data-sym="${esc(t.s)}">${esc(t.s)}</button>`).join('')}</div>` : '') +
-    `<div class="note">Dados do CoinGecko, sem chave, atualizados a cada 10 min. Volume de menções no X, sentimento por posts e influenciadores precisam de API paga (LunarCrush, X); no chat do Claude eu consigo puxar isso pelo LunarCrush.</div>`;
+    (S.reddit && S.reddit.top.length ? '<h2>Posts recentes no Reddit</h2>' + redditList(S.reddit) : '') + SOC_NOTE;
 }
 
 function socialMini() {
   const S = D.social;
   if (!S || S.sym !== st.sym || S.loading) return '<div class="dim">Buscando no CoinGecko…</div>';
   if (S.err) return `<div class="dim">${esc(S.err)}</div>`;
-  const circ = S.circ && (S.max || S.total) ? S.circ/(S.max || S.total) : null, parts = [];
-  parts.push(S.trending >= 0 ? `está em <b>${S.trending + 1}º</b> no trending do CoinGecko` : 'está fora do trending do CoinGecko');
-  if (S.up != null) parts.push(`${S.up.toFixed(0)}% dos votos são otimistas`);
-  if (circ != null) parts.push(`${br((circ*100).toFixed(0))}% da oferta em circulação${circ < 0.3 ? ', com muito token ainda para ser liberado' : ''}`);
+  const circ = S.circ && (S.max || S.total) ? S.circ/(S.max || S.total) : null;
   return `<div class="kpis">${kpi('Trending', S.trending >= 0 ? (S.trending + 1) + 'º lugar' : 'Não', 'CoinGecko, 24h', S.trending >= 0 ? 'pos' : '')}` +
     kpi('Sentimento', S.up != null ? br(S.up.toFixed(0)) + '% otimista' : '—', 'votos no CoinGecko', S.up == null ? '' : S.up >= 60 ? 'pos' : S.up <= 40 ? 'neg' : '') +
     kpi(S.tw ? 'Seguidores no X' : 'Acompanhando', S.tw ? S.tw.toLocaleString('pt-BR') : S.watch != null ? S.watch.toLocaleString('pt-BR') : '—', S.tw ? '' : 'listas no CoinGecko') +
     kpi('Em circulação', circ != null ? br((circ*100).toFixed(1)) + '%' : '—', 'da oferta ' + (S.max ? 'máxima' : 'total'), circ != null && circ < 0.3 ? 'neg' : '') + '</div>' +
-    `<div>${esc(S.name)} ${parts.join(', ')}. <a href="#social" style="color:var(--blue)">Ver a aba Social</a></div>`;
+    `<p>${socialText(S)} <a href="#social" style="color:var(--blue)">Ver a aba Social</a></p>` + redditList(S.reddit) + SOC_NOTE;
 }
 
 function status() {
