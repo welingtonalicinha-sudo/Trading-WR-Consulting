@@ -500,7 +500,7 @@ function render() {
   const tot = T.sv + T.pv;
   $('share').innerHTML = tot ? L.map(r => ({ex:r.ex, s:(r.spot && r.spot.vol) || 0, f:(r.perp && r.perp.vol) || 0})).sort((a, z) => (z.s + z.f) - (a.s + a.f)).map(r =>
     `<div class="brow ${r.ex === 'MEXC' ? 'mexc' : ''}"><span>${r.ex}</span><i><em class="s" style="width:${(r.s/tot*100).toFixed(2)}%"></em><em class="f" style="width:${(r.f/tot*100).toFixed(2)}%"></em></i><span>${br(((r.s + r.f)/tot*100).toFixed(1))}%</span></div>`).join('') +
-    '<div class="note">Azul: spot. Lilás: futuros.</div>' : '<div class="dim">Esperando as corretoras…</div>';
+    '<div class="note">Azul: spot. Verde: perpétuo.</div>' : '<div class="dim">Esperando as corretoras…</div>';
   $('read').innerHTML = readout(T).map(s => `<li>${s}</li>`).join('') || '<li class="dim">Esperando os dados…</li>';
 
   // Spot
@@ -534,6 +534,7 @@ function render() {
 
   // Social
   $('social').innerHTML = socialHTML();
+  $('socMini').innerHTML = socialMini();
   $('notesSym').textContent = st.sym;
   status();
 }
@@ -581,6 +582,21 @@ function socialHTML() {
     `<div class="note">Dados do CoinGecko, sem chave, atualizados a cada 10 min. Volume de menções no X, sentimento por posts e influenciadores precisam de API paga (LunarCrush, X); no chat do Claude eu consigo puxar isso pelo LunarCrush.</div>`;
 }
 
+function socialMini() {
+  const S = D.social;
+  if (!S || S.sym !== st.sym || S.loading) return '<div class="dim">Buscando no CoinGecko…</div>';
+  if (S.err) return `<div class="dim">${esc(S.err)}</div>`;
+  const circ = S.circ && (S.max || S.total) ? S.circ/(S.max || S.total) : null, parts = [];
+  parts.push(S.trending >= 0 ? `está em <b>${S.trending + 1}º</b> no trending do CoinGecko` : 'está fora do trending do CoinGecko');
+  if (S.up != null) parts.push(`${S.up.toFixed(0)}% dos votos são otimistas`);
+  if (circ != null) parts.push(`${br((circ*100).toFixed(0))}% da oferta em circulação${circ < 0.3 ? ', com muito token ainda para ser liberado' : ''}`);
+  return `<div class="kpis">${kpi('Trending', S.trending >= 0 ? (S.trending + 1) + 'º lugar' : 'Não', 'CoinGecko, 24h', S.trending >= 0 ? 'pos' : '')}` +
+    kpi('Sentimento', S.up != null ? br(S.up.toFixed(0)) + '% otimista' : '—', 'votos no CoinGecko', S.up == null ? '' : S.up >= 60 ? 'pos' : S.up <= 40 ? 'neg' : '') +
+    kpi(S.tw ? 'Seguidores no X' : 'Acompanhando', S.tw ? S.tw.toLocaleString('pt-BR') : S.watch != null ? S.watch.toLocaleString('pt-BR') : '—', S.tw ? '' : 'listas no CoinGecko') +
+    kpi('Em circulação', circ != null ? br((circ*100).toFixed(1)) + '%' : '—', 'da oferta ' + (S.max ? 'máxima' : 'total'), circ != null && circ < 0.3 ? 'neg' : '') + '</div>' +
+    `<div>${esc(S.name)} ${parts.join(', ')}. <a href="#social" style="color:var(--blue)">Ver a aba Social</a></div>`;
+}
+
 function status() {
   const L = EXS.map(ex => D.rows[ex] || {pending:true});
   let s = pend(L) ? `Buscando ${esc(st.sym)} nas corretoras…` : `Atualizado às ${(D.updated || new Date()).toLocaleTimeString('pt-BR')} · atualiza a cada 30 s.`;
@@ -604,14 +620,14 @@ function setTab(t, fromHash) {
   if (!TABS.includes(t)) t = 'resumo';
   const before = mkt(); st.tab = t; save(); controls();
   if (mkt() !== before) loadCandles();
-  if (t === 'social' && (!D.social || D.social.sym !== st.sym)) loadSocial();
+  if ((t === 'social' || t === 'resumo') && (!D.social || D.social.sym !== st.sym)) loadSocial();
   if (t === 'funding' && !R.at) loadRadar();
   if (!fromHash && location.hash !== '#' + t) { try { history.replaceState(null, '', '#' + t); } catch (e) {} }
 }
 function setSym(v) {
   v = String(v).toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!v) return;
   st.sym = v; save(); controls(); loadNotes(); D.extras = {}; D.fhist = []; if (fs) fs.setData([]);
-  loadAll(); if (st.tab === 'social') loadSocial();
+  loadAll(); if (st.tab === 'social' || st.tab === 'resumo') loadSocial();
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
 addEventListener('hashchange', () => setTab(location.hash.slice(1), true));
@@ -635,7 +651,7 @@ controls(); loadNotes();
 $('status').textContent = 'Carregando…';
 try { initCharts(); } catch (e) { $('chart').textContent = 'O gráfico não abriu neste navegador: ' + e.message; chart = null; }
 render(); loadAll();
-if (st.tab === 'social') loadSocial();
+if (st.tab === 'social' || st.tab === 'resumo') loadSocial();
 if (st.tab === 'funding') loadRadar();
 setInterval(() => { document.querySelectorAll('td[data-next]').forEach(td => { td.textContent = countdown(num(td.dataset.next)); }); }, 1000);
 setInterval(() => { if (!document.hidden) { loadCandles(true); loadRows(); } }, 30000);

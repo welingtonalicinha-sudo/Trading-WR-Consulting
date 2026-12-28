@@ -48,7 +48,7 @@ tr.tot td{font-weight:600;border-top:2px solid var(--line)}
 .brow{display:grid;grid-template-columns:5.5em 1fr 4em;gap:8px;align-items:center;font-size:13px}
 .brow i{display:flex;height:12px;border-radius:3px;overflow:hidden;background:var(--line)}
 .brow i em{display:block;height:100%}
-.brow i em.s{background:var(--blue)}.brow i em.f{background:#d2a8ff}
+.brow i em.s{background:var(--blue)}.brow i em.f{background:#2ea043}
 .brow.mexc span:first-child{color:var(--acc)}
 ul.read{margin:0;padding-left:18px}
 ul.read li{margin:4px 0}
