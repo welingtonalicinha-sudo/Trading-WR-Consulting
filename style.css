@@ -62,6 +62,15 @@ textarea{width:100%;min-height:220px;resize:vertical}
 .meter em{display:block;height:100%;background:var(--up)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{font-size:14px;min-height:36px}
+.rk{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+.rkc{background:var(--panel);border-radius:10px;padding:10px 12px}
+.rkc h3{font-size:15px;margin:0 0 2px}
+.rkc ol{margin:6px 0 0;padding-left:24px;font-variant-numeric:tabular-nums}
+.rkc li{margin:3px 0}
+.rkc li button{background:none;border:0;padding:0;min-height:0;color:var(--ink);font-weight:600;cursor:pointer;font-size:15px}
+.rkc li button:hover{color:var(--blue)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:var(--muted)}
+.dot.pos{background:var(--up)}.dot.neg{background:var(--down)}
 @media(max-width:900px){
   .app{grid-template-columns:minmax(0,1fr)}
   nav{flex-direction:row;overflow-x:auto;position:sticky;top:61px;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:6px 8px}

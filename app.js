@@ -640,6 +640,7 @@ function setTab(t, fromHash) {
   const before = mkt(); st.tab = t; save(); controls();
   if (mkt() !== before) loadCandles();
   if ((t === 'social' || t === 'resumo') && (!D.social || D.social.sym !== st.sym)) loadSocial();
+  if (t === 'social') loadRank();
   if (t === 'funding' && !R.at) loadRadar();
   if (!fromHash && location.hash !== '#' + t) { try { history.replaceState(null, '', '#' + t); } catch (e) {} }
 }
@@ -662,6 +663,79 @@ $('radar').addEventListener('click', e => { const tr = e.target.closest('tr[data
 $('social').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'socRetry') loadSocial(true); else if (b.dataset.sym) setSym(b.dataset.sym); });
 $('rGo').addEventListener('click', loadRadar); $('rLim').addEventListener('change', loadRadar); $('rVol').addEventListener('change', loadRadar);
 
+
+/* ---------- ranking do mercado (aba Social) ---------- */
+const STABLE = new Set(['USDT','USDC','FDUSD','DAI','USDE','TUSD','PYUSD','USD1','BUSD','USDS','USDD','FRAX','RLUSD','USDX','EURC','USD0','SUSDE','BSC-USD','WBTC','WETH','STETH','WSTETH','WEETH','CBBTC','BTCB','WBETH','RETH','METH','SOLVBTC','LBTC','JITOSOL','MSOL','BNSOL']);
+const PERS = [['24h','24h'],['7d','7 dias'],['30d','30 dias']];
+const RK = {per:'24h', cg:null, trend:[], vol:null, at:0, busy:false, err:'', volErr:''};
+try { const p = localStorage.getItem('rk-per'); if (PERS.some(x => x[0] === p)) RK.per = p; } catch (e) {}
+function rkControls() { $('rkPer').innerHTML = PERS.map(([k, l]) => `<button data-per="${k}" class="${k === RK.per ? 'on' : ''}">${l}</button>`).join(''); }
+async function loadRank(force) {
+  if (RK.busy) return;
+  if (!force && RK.cg && Date.now() - RK.at < 5*60e3) { drawRank(); return; }
+  RK.busy = true; $('rkStatus').textContent = 'Buscando o mercado no CoinGecko…';
+  try {
+    const u = p => `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=volume_desc&per_page=250&page=${p}&price_change_percentage=24h,7d,30d`;
+    const [p1, p2, tr] = await Promise.all([getJSON(u(1), 15000), getJSON(u(2), 15000).catch(() => []), getJSON('https://api.coingecko.com/api/v3/search/trending').catch(() => null)]);
+    RK.cg = [...p1, ...p2].map(c => ({s:String(c.symbol).toUpperCase(), n:c.name, rank:c.market_cap_rank, vol:num(c.total_volume), mcap:num(c.market_cap),
+      c24h:num(c.price_change_percentage_24h_in_currency), c7d:num(c.price_change_percentage_7d_in_currency), c30d:num(c.price_change_percentage_30d_in_currency)}))
+      .filter((c, i, a) => !STABLE.has(c.s) && a.findIndex(x => x.s === c.s) === i);
+    RK.trend = tr ? (tr.coins || []).map(x => x.item).map(i => ({s:String(i.symbol).toUpperCase(), n:i.name, rank:i.market_cap_rank,
+      c24h:i.data && i.data.price_change_percentage_24h ? num(i.data.price_change_percentage_24h.usd) : null})) : [];
+    RK.at = Date.now(); RK.err = '';
+  } catch (e) { RK.err = `O CoinGecko não respondeu (${e.message}). Ele limita buscas sem chave; tente de novo em 1 minuto.`; }
+  RK.busy = false; drawRank();
+  loadRankVol();
+}
+async function loadRankVol() {
+  try {
+    const tk = (await getJSON('https://fapi.binance.com/fapi/v1/ticker/24hr')).filter(x => /USDT$/.test(x.symbol));
+    const top = tk.map(x => ({s:x.symbol.replace(/USDT$/, ''), v:num(x.quoteVolume), chg:chgOf(num(x.lastPrice), num(x.openPrice))}))
+      .filter(x => x.v && !STABLE.has(x.s)).sort((a, z) => z.v - a.v).slice(0, 40);
+    const out = [];
+    for (let i = 0; i < top.length; i += 10) {
+      await Promise.all(top.slice(i, i + 10).map(async t => {
+        try {
+          const k = await getJSON(`https://fapi.binance.com/fapi/v1/klines?symbol=${t.s}USDT&interval=1d&limit=31`);
+          const closed = k.slice(0, -1).map(r => num(r[7])).filter(v => v != null);
+          const avg = n => { const a = closed.slice(-n); return a.length ? sum(a)/a.length : null; };
+          out.push({...t, a7:avg(7), a30:avg(30)});
+        } catch (e) {}
+      }));
+    }
+    RK.vol = out; RK.volErr = '';
+  } catch (e) { RK.volErr = 'A Binance não respondeu agora.'; }
+  drawRank();
+}
+const rkItem = (s, val, extra, c) => `<li><span class="dot ${c || ''}"></span><button data-sym="${esc(s)}">${esc(s)}</button> ${val}${extra ? ` <span class="dim">${extra}</span>` : ''}</li>`;
+function drawRank() {
+  rkControls();
+  const P = RK.per, key = 'c' + P, lbl = PERS.find(x => x[0] === P)[1];
+  if (RK.err && !RK.cg) { $('rk').innerHTML = ''; $('rkStatus').innerHTML = `<span class="err">${esc(RK.err)}</span>`; return; }
+  if (!RK.cg) return;
+  $('rkStatus').textContent = `Atualizado às ${new Date(RK.at).toLocaleTimeString('pt-BR')} · ${RK.cg.length} tokens de maior volume no CoinGecko.`;
+  const liquid = RK.cg.filter(c => c[key] != null && (c.vol || 0) >= 1e6);
+  const up = liquid.filter(c => c[key] > 0).sort((a, z) => z[key] - a[key]).slice(0, 10), dn = liquid.filter(c => c[key] < 0).sort((a, z) => a[key] - z[key]).slice(0, 10);
+  const vol = [...RK.cg].filter(c => c.vol).sort((a, z) => z.vol - a.vol).slice(0, 10);
+  const rk = c => c.rank ? `(${c.rank})` : '';
+  const ch = (v, d = 1) => `<b class="${cls(v / 100)}">${pct(v / 100, d)}</b>`;
+  const card = (title, sub, items) => `<div class="rkc"><h3>${title}</h3><div class="note">${sub}</div><ol>${items || '<li class="dim">Sem dados.</li>'}</ol></div>`;
+  let html = card('Mais buscados', 'buscas no CoinGecko, últimas 24h', RK.trend.slice(0, 10).map(t => rkItem(t.s, t.c24h != null ? ch(t.c24h) : '', rk(t), t.c24h > 0 ? 'pos' : t.c24h < 0 ? 'neg' : '')).join(''));
+  html += card('Maiores altas', `variação em ${lbl}, só tokens com mais de US$ 1 mi de volume`, up.map(c => rkItem(c.s, ch(c[key]), rk(c), 'pos')).join(''));
+  html += card('Maiores quedas', `variação em ${lbl}`, dn.map(c => rkItem(c.s, ch(c[key]), rk(c), 'neg')).join(''));
+  html += card('Maior volume', 'volume das últimas 24h e quanto ele representa do market cap', vol.map(c => rkItem(c.s, `<b>${usd(c.vol)}</b>`, c.mcap ? br((c.vol / c.mcap * 100).toFixed(0)) + '% do mcap ' + rk(c) : rk(c), c[key] > 0 ? 'pos' : c[key] < 0 ? 'neg' : '')).join(''));
+  const base = P === '30d' ? 'a30' : 'a7', baseL = P === '30d' ? '30 dias' : '7 dias';
+  const V = (RK.vol || []).filter(x => x[base]).map(x => ({...x, r:x.v / x[base]})).sort((a, z) => z.r - a.r).slice(0, 10);
+  html += card('Volume: pico ou movimento que se sustenta', `volume de 24h dividido pela média diária dos últimos ${baseL}, Binance perpétuo. Acima de 3x é pico; perto de 1x é volume normal.`,
+    RK.vol ? V.map(x => rkItem(x.s, `<b class="${x.r >= 3 ? 'neg' : x.r >= 1.5 ? '' : 'pos'}">${br(x.r.toFixed(1))}x</b>`, `${usd(x.v)} hoje · média ${usd(x[base])}/dia · ${x.r >= 3 ? 'pico' : x.r >= 1.5 ? 'subindo' : 'estável'}`, x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : '')).join('')
+      : `<li class="dim">${RK.volErr || 'Buscando os volumes diários na Binance…'}</li>`);
+  $('rk').innerHTML = html;
+}
+$('rkPer').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; RK.per = b.dataset.per; try { localStorage.setItem('rk-per', RK.per); } catch (x) {} drawRank(); });
+rkControls();
+$('rkGo').addEventListener('click', () => loadRank(true));
+$('rk').addEventListener('click', e => { const b = e.target.closest('button[data-sym]'); if (!b) return; setTab('resumo'); setSym(b.dataset.sym); scrollTo({top:0, behavior:'smooth'}); });
+
 function loadAll(keep) { loadCandles(keep); loadRows(); loadExtras(); loadFundHist(); }
 
 /* ---------- início ---------- */
@@ -671,8 +745,9 @@ $('status').textContent = 'Carregando…';
 try { initCharts(); } catch (e) { $('chart').textContent = 'O gráfico não abriu neste navegador: ' + e.message; chart = null; }
 render(); loadAll();
 if (st.tab === 'social' || st.tab === 'resumo') loadSocial();
+if (st.tab === 'social') loadRank();
 if (st.tab === 'funding') loadRadar();
 setInterval(() => { document.querySelectorAll('td[data-next]').forEach(td => { td.textContent = countdown(num(td.dataset.next)); }); }, 1000);
 setInterval(() => { if (!document.hidden) { loadCandles(true); loadRows(); } }, 30000);
-setInterval(() => { if (!document.hidden) { loadExtras(); if (st.tab === 'funding') loadRadar(); } }, 60000);
+setInterval(() => { if (!document.hidden) { loadExtras(); if (st.tab === 'funding') loadRadar(); if (st.tab === 'social') loadRank(); } }, 60000);
 }

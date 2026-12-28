@@ -6,7 +6,7 @@
 <title>Painel de trading</title>
 <meta name="theme-color" content="#0d1117">
 <meta http-equiv="Cache-Control" content="no-cache">
-<link rel="stylesheet" href="style.css?v=20261228c">
+<link rel="stylesheet" href="style.css?v=20261228d">
 </head>
 <body>
 <header>
@@ -82,6 +82,11 @@
 
     <section data-pane="social">
       <div id="social"></div>
+      <h2>Ranking do mercado</h2>
+      <div class="bar"><div class="seg" id="rkPer"></div><button id="rkGo">Atualizar</button></div>
+      <div class="status" id="rkStatus"></div>
+      <div class="rk" id="rk"></div>
+      <div class="note">Toque num token para abrir o painel dele. Fontes: CoinGecko (buscas, variação, volume e posição no ranking de market cap, entre parênteses) e Binance perpétuo (volume diário). Menções no X não entram: sem chave paga, o mais perto de "mais comentados" que dá para medir são as buscas do CoinGecko.</div>
     </section>
 
     <section data-pane="notas">
@@ -93,6 +98,6 @@
 </div>
 
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
-<script src="app.js?v=20261228c"></script>
+<script src="app.js?v=20261228d"></script>
 </body>
 </html>
