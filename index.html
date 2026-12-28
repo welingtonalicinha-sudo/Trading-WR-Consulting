@@ -6,18 +6,28 @@
 <title>Painel de trading</title>
 <meta name="theme-color" content="#0d1117">
 <meta http-equiv="Cache-Control" content="no-cache">
-<link rel="stylesheet" href="style.css?v=20261228d">
+<link rel="stylesheet" href="style.css?v=20261228f">
 </head>
 <body>
 <header>
   <h1>Painel de trading</h1>
-  <input id="sym" value="BTC" aria-label="Token" autocomplete="off" spellcheck="false">
+  <div class="pickWrap">
+    <input id="sym" value="BTC" aria-label="Token" autocomplete="off" spellcheck="false">
+    <div id="picker" hidden>
+      <div class="chips" id="pkModes"></div>
+      <div class="bar" id="pkExBar" hidden><select id="pkEx" aria-label="Corretora"></select></div>
+      <div class="scroll"><table id="pkList"></table></div>
+      <div class="note" id="pkNote"></div>
+    </div>
+  </div>
+  <button id="favBtn" class="fav" aria-label="Adicionar aos favoritos" title="Favoritos">☆</button>
   <div class="quote" id="quote"></div>
 </header>
 
 <div class="app">
   <nav id="tabs" aria-label="Abas">
     <button data-tab="resumo">Resumo</button>
+    <button data-tab="favs">Favoritos</button>
     <button data-tab="spot">Spot</button>
     <button data-tab="perp">Perpétuo</button>
     <button data-tab="funding">Funding</button>
@@ -47,6 +57,14 @@
       <div class="note">Sinais calculados a partir dos números do painel. Não é recomendação de operação.</div>
       <h2>Social</h2>
       <div id="socMini"></div>
+    </section>
+
+    <section data-pane="favs">
+      <h2>Favoritos</h2>
+      <div class="bar"><input id="favAdd" placeholder="Adicionar token, ex.: PREDICT" autocomplete="off" spellcheck="false"><button id="favAddBtn">Adicionar</button></div>
+      <div class="status" id="favStatus"></div>
+      <div class="scroll"><table id="tFav"></table></div>
+      <div class="note">Toque num token para abrir o painel dele. A estrela ao lado do campo do token também adiciona ou tira. Tendência e RSI no gráfico diário; "Vol. hoje" compara o volume de hoje com a média dos 7 dias anteriores. A lista fica salva só neste navegador.</div>
     </section>
 
     <section data-pane="spot">
@@ -98,6 +116,6 @@
 </div>
 
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
-<script src="app.js?v=20261228d"></script>
+<script src="app.js?v=20261228f"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@ window.onerror = function (m, s, l) {
   if (e) e.innerHTML = '<span class="err">Erro na página: ' + String(m).replace(/[<>&]/g, '') + ' (linha ' + l + '). Me mande um print desta mensagem.</span>';
 };
 {
-const TABS = ['resumo','spot','perp','funding','social','notas'];
+const TABS = ['resumo','favs','spot','perp','funding','social','notas'];
 const TFS = ['5m','15m','1h','2h','4h','1d','1w','1M'];
 const EMAS = [{p:9,c:'#f0b90b'},{p:21,c:'#58a6ff'},{p:50,c:'#d2a8ff'},{p:200,c:'#ff7b72'}];
 const EXS = ['Binance','OKX','Bybit','Bitget','Gate','MEXC'];
@@ -641,12 +641,13 @@ function setTab(t, fromHash) {
   if (mkt() !== before) loadCandles();
   if ((t === 'social' || t === 'resumo') && (!D.social || D.social.sym !== st.sym)) loadSocial();
   if (t === 'social') loadRank();
+  if (t === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
   if (t === 'funding' && !R.at) loadRadar();
   if (!fromHash && location.hash !== '#' + t) { try { history.replaceState(null, '', '#' + t); } catch (e) {} }
 }
 function setSym(v) {
   v = String(v).toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!v) return;
-  st.sym = v; save(); controls(); loadNotes(); D.extras = {}; D.fhist = []; if (fs) fs.setData([]);
+  st.sym = v; save(); controls(); loadNotes(); favBtn(); D.extras = {}; D.fhist = []; if (fs) fs.setData([]);
   loadAll(); if (st.tab === 'social' || st.tab === 'resumo') loadSocial();
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
@@ -684,7 +685,7 @@ async function loadRank(force) {
       c24h:i.data && i.data.price_change_percentage_24h ? num(i.data.price_change_percentage_24h.usd) : null})) : [];
     RK.at = Date.now(); RK.err = '';
   } catch (e) { RK.err = `O CoinGecko não respondeu (${e.message}). Ele limita buscas sem chave; tente de novo em 1 minuto.`; }
-  RK.busy = false; drawRank();
+  RK.busy = false; drawRank(); drawPicker();
   loadRankVol();
 }
 async function loadRankVol() {
@@ -736,6 +737,174 @@ rkControls();
 $('rkGo').addEventListener('click', () => loadRank(true));
 $('rk').addEventListener('click', e => { const b = e.target.closest('button[data-sym]'); if (!b) return; setTab('resumo'); setSym(b.dataset.sym); scrollTo({top:0, behavior:'smooth'}); });
 
+
+/* ---------- seletor de tokens (campo do topo) ---------- */
+const PK = {mode:'perp', ex:'Binance', spot:{}, perp:{}, at:0, busy:false, open:false};
+const PK_MODES = [['fav','Favoritos'],['perp','Perpétuo'],['spot','Spot'],['vol','Volume total'],['ex','Por corretora'],['up','Altas 24h'],['down','Quedas 24h'],['social','Social']];
+try { const s = JSON.parse(localStorage.getItem('pk-cfg') || '{}'); if (PK_MODES.some(m => m[0] === s.mode)) PK.mode = s.mode; if (EXS.includes(s.ex)) PK.ex = s.ex; } catch (e) {}
+const row = (b, p, chg, vol, f = null) => ({b, p, chg, vol, f});
+const PK_PERP = {
+  Binance: async () => { const [t, pi] = await Promise.all([getJSON('https://fapi.binance.com/fapi/v1/ticker/24hr'), getJSON('https://fapi.binance.com/fapi/v1/premiumIndex').catch(() => [])]);
+    const F = new Map(pi.map(x => [x.symbol, num(x.lastFundingRate)]));
+    return t.filter(x => /USDT$/.test(x.symbol)).map(x => row(x.symbol.replace(/USDT$/, ''), num(x.lastPrice), chgOf(num(x.lastPrice), num(x.openPrice)), num(x.quoteVolume), F.get(x.symbol) ?? null)); },
+  OKX: async () => ((await getJSON('https://www.okx.com/api/v5/market/tickers?instType=SWAP')).data || []).filter(x => /-USDT-SWAP$/.test(x.instId)).map(x => row(x.instId.replace(/-USDT-SWAP$/, ''), num(x.last), chgOf(num(x.last), num(x.open24h)), num(x.volCcy24h) * num(x.last))),
+  Bybit: async () => ((await getJSON('https://api.bybit.com/v5/market/tickers?category=linear')).result.list || []).filter(x => /USDT$/.test(x.symbol)).map(x => row(x.symbol.replace(/USDT$/, ''), num(x.lastPrice), num(x.price24hPcnt), num(x.turnover24h), num(x.fundingRate))),
+  Bitget: async () => ((await getJSON('https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES')).data || []).filter(x => /USDT$/.test(x.symbol)).map(x => row(x.symbol.replace(/USDT$/, ''), num(x.lastPr), num(x.change24h), num(x.usdtVolume) ?? num(x.quoteVolume), num(x.fundingRate))),
+  Gate: async () => (await getJSON('https://api.gateio.ws/api/v4/futures/usdt/tickers')).map(x => row(x.contract.replace(/_USDT$/, ''), num(x.last), num(x.change_percentage) != null ? num(x.change_percentage)/100 : null, num(x.volume_24h_quote), num(x.funding_rate))),
+  MEXC: async () => {
+    try { return ((await getJSON('https://contract.mexc.com/api/v1/contract/ticker')).data || []).filter(x => /_USDT$/.test(x.symbol)).map(x => row(x.symbol.replace(/_USDT$/, ''), num(x.lastPrice), num(x.riseFallRate), num(x.amount24), num(x.fundingRate))); }
+    catch (e) { const j = await mexcRelay(); return Object.entries(j.perp || {}).map(([b, x]) => row(b, x.p, x.chg, x.v, x.f)); }
+  }
+};
+const PK_SPOT = {
+  Binance: async () => (await getJSON('https://api.binance.com/api/v3/ticker/24hr?type=MINI')).filter(x => /USDT$/.test(x.symbol)).map(x => row(x.symbol.replace(/USDT$/, ''), num(x.lastPrice), chgOf(num(x.lastPrice), num(x.openPrice)), num(x.quoteVolume))),
+  OKX: async () => ((await getJSON('https://www.okx.com/api/v5/market/tickers?instType=SPOT')).data || []).filter(x => /-USDT$/.test(x.instId)).map(x => row(x.instId.replace(/-USDT$/, ''), num(x.last), chgOf(num(x.last), num(x.open24h)), num(x.volCcy24h))),
+  Bybit: async () => ((await getJSON('https://api.bybit.com/v5/market/tickers?category=spot')).result.list || []).filter(x => /USDT$/.test(x.symbol)).map(x => row(x.symbol.replace(/USDT$/, ''), num(x.lastPrice), num(x.price24hPcnt), num(x.turnover24h))),
+  Bitget: async () => ((await getJSON('https://api.bitget.com/api/v2/spot/market/tickers')).data || []).filter(x => /USDT$/.test(x.symbol)).map(x => row(x.symbol.replace(/USDT$/, ''), num(x.lastPr), num(x.change24h), num(x.quoteVolume))),
+  Gate: async () => (await getJSON('https://api.gateio.ws/api/v4/spot/tickers')).filter(x => /_USDT$/.test(x.currency_pair)).map(x => row(x.currency_pair.replace(/_USDT$/, ''), num(x.last), num(x.change_percentage) != null ? num(x.change_percentage)/100 : null, num(x.quote_volume))),
+  MEXC: async () => {
+    try { return (await getJSON('https://api.mexc.com/api/v3/ticker/24hr')).filter(x => /USDT$/.test(x.symbol)).map(x => row(x.symbol.replace(/USDT$/, ''), num(x.lastPrice), chgOf(num(x.lastPrice), num(x.openPrice)), num(x.quoteVolume))); }
+    catch (e) { const j = await mexcRelay(); return Object.entries(j.spot || {}).map(([b, x]) => row(b, x.p, chgOf(x.p, x.o), x.v)); }
+  }
+};
+async function loadPicker(force) {
+  if (PK.busy || (!force && PK.at && Date.now() - PK.at < 2*60e3)) { drawPicker(); return; }
+  PK.busy = true; $('pkNote').textContent = 'Buscando as listas das corretoras…';
+  const jobs = [];
+  EXS.forEach(ex => {
+    jobs.push(PK_PERP[ex]().then(r => { PK.perp[ex] = r.filter(x => x.vol && !STABLE.has(x.b)); drawPicker(); }).catch(() => { PK.perp[ex] = PK.perp[ex] || null; }));
+    jobs.push(PK_SPOT[ex]().then(r => { PK.spot[ex] = r.filter(x => x.vol && !STABLE.has(x.b)); drawPicker(); }).catch(() => { PK.spot[ex] = PK.spot[ex] || null; }));
+  });
+  await Promise.all(jobs);
+  PK.at = Date.now(); PK.busy = false; drawPicker(); if (st.tab === 'favs') { drawFavs(); loadFavSummary(); }
+}
+/* junta as corretoras: volume somado, preço e variação da corretora com mais volume */
+function merged(kind) {
+  const M = new Map();
+  const add = (list, ex, k) => (list || []).forEach(x => { let m = M.get(x.b); if (!m) { m = {b:x.b, vol:0, top:0, p:null, chg:null, exs:[], fsum:0, fw:0}; M.set(x.b, m); }
+    m.vol += x.vol || 0; if (x.f != null && x.vol) { m.fsum += x.f*x.vol; m.fw += x.vol; } if (!m.exs.includes(ex)) m.exs.push(ex); if ((x.vol || 0) > m.top) { m.top = x.vol; m.p = x.p; m.chg = x.chg; } });
+  EXS.forEach(ex => { if (kind !== 'spot') add(PK.perp[ex], ex); if (kind !== 'perp') add(PK.spot[ex], ex); });
+  return [...M.values()];
+}
+function pickerRows() {
+  const q = $('sym').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const typing = PK.typed && q && q !== st.sym;
+  if (typing) return {rows:merged('all').filter(x => x.b.startsWith(q)).sort((a, z) => z.vol - a.vol).slice(0, 10), note:`Tokens que começam com ${q}, pelo volume total.`};
+  const M = PK.mode;
+  if (M === 'fav') { const all = new Map(merged('all').map(x => [x.b, x])); return {rows:FAVS.map(b => ({b, ...(all.get(b) || {})})), note:FAVS.length ? 'Seus favoritos.' : 'Nenhum favorito ainda: use a estrela ao lado do token.'}; }
+  if (M === 'perp') return {rows:merged('perp').sort((a, z) => z.vol - a.vol).slice(0, 10), note:'Top 10 por volume de perpétuo, somando as 6 corretoras.'};
+  if (M === 'spot') return {rows:merged('spot').sort((a, z) => z.vol - a.vol).slice(0, 10), note:'Top 10 por volume spot, somando as 6 corretoras.'};
+  if (M === 'vol') return {rows:merged('all').sort((a, z) => z.vol - a.vol).slice(0, 10), note:'Top 10 por volume total (spot + perpétuo) nas 6 corretoras.'};
+  if (M === 'ex') {
+    const all = [...(PK.perp[PK.ex] || []).map(x => ({...x, k:'perp'})), ...(PK.spot[PK.ex] || []).map(x => ({...x, k:'spot'}))];
+    const M2 = new Map(); all.forEach(x => { const m = M2.get(x.b) || {b:x.b, vol:0, top:0}; m.vol += x.vol; if (x.vol > m.top) { m.top = x.vol; m.p = x.p; m.chg = x.chg; } M2.set(x.b, m); });
+    const blocked = PK.perp[PK.ex] === null && PK.spot[PK.ex] === null;
+    return {rows:[...M2.values()].sort((a, z) => z.vol - a.vol).slice(0, 10), note:blocked ? `Sem acesso à ${PK.ex} agora.` : `Top 10 por volume na ${PK.ex} (spot + perpétuo).`};
+  }
+  if (M === 'up' || M === 'down') {
+    const L = merged('perp').filter(x => x.chg != null && x.vol >= 5e6 && (M === 'up' ? x.chg > 0 : x.chg < 0));
+    return {rows:L.sort((a, z) => M === 'up' ? z.chg - a.chg : a.chg - z.chg).slice(0, 10), note:`Maiores ${M === 'up' ? 'altas' : 'quedas'} de perpétuo em 24h, só tokens com mais de US$ 5 mi de volume.`};
+  }
+  if (M === 'social') {
+    const all = new Map(merged('all').map(x => [x.b, x]));
+    if (!RK.at && !RK.busy) loadRank();
+    return {rows:RK.trend.slice(0, 10).map(t => ({b:t.s, ...(all.get(t.s) || {}), chg:(all.get(t.s) || {}).chg ?? (t.c24h != null ? t.c24h/100 : null)})), note:'Top 10 mais buscados no CoinGecko nas últimas 24h.'};
+  }
+  return {rows:[], note:''};
+}
+function drawPicker() {
+  if (!PK.open) return;
+  $('pkModes').innerHTML = PK_MODES.map(([k, l]) => `<button data-mode="${k}" class="${k === PK.mode && !PK.typed ? 'on' : ''}">${l}</button>`).join('');
+  $('pkExBar').hidden = PK.mode !== 'ex';
+  if (!$('pkEx').options.length) $('pkEx').innerHTML = EXS.map(e => `<option>${e}</option>`).join('');
+  $('pkEx').value = PK.ex;
+  const {rows, note} = pickerRows();
+  $('pkList').innerHTML = '<thead><tr><th class="rnk">#</th><th class="name">Token</th><th>Preço</th><th>24h</th><th>Volume</th></tr></thead><tbody>' +
+    (rows.length ? rows.map((r, i) => `<tr data-sym="${esc(r.b)}"><td class="rnk">${i + 1}</td><td class="name"><b>${esc(r.b)}</b></td><td>${px(r.p)}</td><td class="${cls(r.chg)}">${pct(r.chg)}</td><td>${usd(r.vol || null)}</td></tr>`).join('')
+      : `<tr><td colspan="5" class="dim" style="text-align:left">${PK.busy || (PK.mode === 'social' && RK.busy) ? 'Carregando…' : 'Nada encontrado.'}</td></tr>`) + '</tbody>';
+  $('pkNote').textContent = note + (PK.busy ? ' Carregando o resto das corretoras…' : '');
+}
+function openPicker() { if (PK.open) return; PK.open = true; PK.typed = false; $('picker').hidden = false; $('sym').select(); drawPicker(); loadPicker(); }
+function closePicker() { PK.open = false; $('picker').hidden = true; $('sym').value = st.sym; }
+$('sym').addEventListener('focus', openPicker);
+$('sym').addEventListener('click', openPicker);
+$('sym').addEventListener('input', () => { PK.typed = true; drawPicker(); });
+$('sym').addEventListener('change', () => { if (PK.open) closePicker(); });
+$('sym').addEventListener('keydown', e => { if (e.key === 'Escape') { closePicker(); $('sym').blur(); } });
+$('pkModes').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; PK.mode = b.dataset.mode; PK.typed = false; $('sym').value = st.sym;
+  try { localStorage.setItem('pk-cfg', JSON.stringify({mode:PK.mode, ex:PK.ex})); } catch (x) {} drawPicker(); });
+$('pkEx').addEventListener('change', () => { PK.ex = $('pkEx').value; try { localStorage.setItem('pk-cfg', JSON.stringify({mode:PK.mode, ex:PK.ex})); } catch (x) {} drawPicker(); });
+$('pkList').addEventListener('mousedown', e => e.preventDefault());
+$('pkList').addEventListener('click', e => { const tr = e.target.closest('tr[data-sym]'); if (!tr) return; const s = tr.dataset.sym; closePicker(); $('sym').blur(); setSym(s); });
+document.addEventListener('pointerdown', e => { if (PK.open && !e.target.closest('.pickWrap')) closePicker(); });
+
+
+/* ---------- favoritos ---------- */
+let FAVS = [];
+try { FAVS = JSON.parse(localStorage.getItem('favs') || '[]').filter(x => typeof x === 'string'); } catch (e) {}
+const FS = {};
+const saveFavs = () => { try { localStorage.setItem('favs', JSON.stringify(FAVS)); } catch (e) {} };
+function favBtn() { const on = FAVS.includes(st.sym); $('favBtn').textContent = on ? '★' : '☆'; $('favBtn').classList.toggle('on', on);
+  $('favBtn').setAttribute('aria-label', on ? 'Tirar dos favoritos' : 'Adicionar aos favoritos'); }
+function toggleFav(s, force) {
+  s = String(s).toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!s) return;
+  const has = FAVS.includes(s), want = force ?? !has;
+  if (want && !has) FAVS.push(s); if (!want && has) FAVS = FAVS.filter(x => x !== s);
+  saveFavs(); favBtn(); drawFavs(); if (want) loadFavSummary();
+}
+/* onde achar velas diárias do token: perpétuo primeiro, na corretora de mais volume */
+function bestSource(b) {
+  for (const m of ['perp', 'spot']) {
+    const L = EXS.map(ex => ({ex, r:((m === 'perp' ? PK.perp : PK.spot)[ex] || []).find(x => x.b === b)})).filter(x => x.r).sort((a, z) => z.r.vol - a.r.vol);
+    if (L.length && L[0].ex !== 'MEXC') return {ex:L[0].ex, m};
+    if (L.length > 1) return {ex:L[1].ex, m};
+  }
+  return null;
+}
+let favBusy = false;
+async function loadFavSummary() {
+  if (favBusy || !FAVS.length) { drawFavs(); return; }
+  favBusy = true;
+  if (!PK.at) await loadPicker();
+  await Promise.all(FAVS.slice(0, 30).map(async b => {
+    if (FS[b] && Date.now() - FS[b].at < 10*60e3) return;
+    const src = bestSource(b);
+    if (!src) { FS[b] = {at:Date.now(), none:true}; return; }
+    try {
+      const k = (await candles(src.ex, src.m, b, '1d', 100)).filter(x => x.close != null).sort((a, z) => a.time - z.time);
+      const c = k.map(x => x.close), last = c[c.length-1];
+      const e21 = ema(c, 21).pop(), e50 = ema(c, 50).pop(), r = rsi(c).pop();
+      const prev = k.slice(-8, -1).map(x => x.vol || 0), avg = prev.length ? sum(prev)/prev.length : null;
+      FS[b] = {at:Date.now(), ex:src.ex, m:src.m, rsi:r, c7:c.length > 7 ? chgOf(last, c[c.length-8]) : null,
+        trend:e21 != null && e50 != null ? (last > e21 && e21 > e50 ? 'alta' : last < e21 && e21 < e50 ? 'baixa' : 'lateral') : (e21 != null ? (last > e21 ? 'acima da EMA 21' : 'abaixo da EMA 21') : 'pouco histórico'),
+        vr:avg ? (k[k.length-1].vol || 0)/avg : null};
+    } catch (e) { FS[b] = {at:Date.now(), err:true}; }
+    drawFavs();
+  }));
+  favBusy = false; drawFavs();
+}
+function drawFavs() {
+  favBtn();
+  if (!FAVS.length) { $('tFav').innerHTML = ''; $('favStatus').textContent = 'Nenhum favorito ainda. Adicione pelo campo acima ou pela estrela ao lado do token.'; return; }
+  const all = new Map(merged('all').map(x => [x.b, x])), perp = new Map(merged('perp').map(x => [x.b, x]));
+  $('favStatus').textContent = PK.at ? `${FAVS.length} favorito(s) · preços de ${new Date(PK.at).toLocaleTimeString('pt-BR')}` : 'Buscando os preços…';
+  $('tFav').innerHTML = '<thead><tr><th class="name">Token</th><th>Preço</th><th>24h</th><th>7 dias</th><th>Volume 24h</th><th>Funding</th><th>Tendência 1d</th><th>RSI 1d</th><th>Vol. hoje</th><th></th></tr></thead><tbody>' +
+    FAVS.map(b => {
+      const a = all.get(b) || {}, p = perp.get(b) || {}, f = p.fw ? p.fsum/p.fw : null, S = FS[b] || {};
+      const tr = S.trend ? `<span class="${S.trend === 'alta' ? 'pos' : S.trend === 'baixa' ? 'neg' : ''}">${S.trend}</span>` : S.none ? '<span class="dim">não achei</span>' : S.err ? '<span class="dim">sem resposta</span>' : '<span class="dim">…</span>';
+      return `<tr data-sym="${esc(b)}"><td class="name"><b>${esc(b)}</b></td><td>${px(a.p)}</td><td class="${cls(a.chg)}">${pct(a.chg)}</td><td class="${cls(S.c7)}">${pct(S.c7, 1)}</td>` +
+        `<td>${usd(a.vol || null)}</td><td class="${cls(f)}">${pct(f, 4)}</td><td>${tr}</td><td>${S.rsi != null ? S.rsi.toFixed(0) : '—'}</td>` +
+        `<td class="${S.vr >= 3 ? 'neg' : S.vr >= 1.5 ? 'pos' : ''}">${S.vr != null ? br(S.vr.toFixed(1)) + 'x' : '—'}</td><td><button class="rm" data-rm="${esc(b)}" aria-label="Tirar ${esc(b)} dos favoritos">×</button></td></tr>`;
+    }).join('') + '</tbody>';
+}
+$('favBtn').addEventListener('click', () => toggleFav(st.sym));
+$('favAddBtn').addEventListener('click', () => { toggleFav($('favAdd').value, true); $('favAdd').value = ''; });
+$('favAdd').addEventListener('keydown', e => { if (e.key === 'Enter') { toggleFav($('favAdd').value, true); $('favAdd').value = ''; } });
+$('tFav').addEventListener('click', e => {
+  const rm = e.target.closest('button[data-rm]'); if (rm) { toggleFav(rm.dataset.rm, false); return; }
+  const tr = e.target.closest('tr[data-sym]'); if (tr) { setTab('resumo'); setSym(tr.dataset.sym); scrollTo({top:0, behavior:'smooth'}); }
+});
+
 function loadAll(keep) { loadCandles(keep); loadRows(); loadExtras(); loadFundHist(); }
 
 /* ---------- início ---------- */
@@ -746,6 +915,8 @@ try { initCharts(); } catch (e) { $('chart').textContent = 'O gráfico não abri
 render(); loadAll();
 if (st.tab === 'social' || st.tab === 'resumo') loadSocial();
 if (st.tab === 'social') loadRank();
+if (st.tab === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
+favBtn();
 if (st.tab === 'funding') loadRadar();
 setInterval(() => { document.querySelectorAll('td[data-next]').forEach(td => { td.textContent = countdown(num(td.dataset.next)); }); }, 1000);
 setInterval(() => { if (!document.hidden) { loadCandles(true); loadRows(); } }, 30000);
