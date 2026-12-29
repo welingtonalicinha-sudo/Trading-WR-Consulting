@@ -644,6 +644,7 @@ function setTab(t, fromHash) {
   if (t === 'social') loadRank();
   if (t === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
   if (t === 'notas') drawSync();
+  try { sideCheck(); } catch (e) {}
   if (t === 'funding' && !R.at) loadRadar();
   if (!fromHash && location.hash !== '#' + t) { try { history.replaceState(null, '', '#' + t); } catch (e) {} }
 }
@@ -1183,6 +1184,7 @@ function buildInds() {
     IS[x.id] = o;
   });
   const r = chart.timeScale().getVisibleLogicalRange(); if (r) panes.forEach(p => p.timeScale().setVisibleLogicalRange(r));
+  document.documentElement.style.setProperty('--oscH', (panes.length*110) + 'px');
   indChips();
 }
 function drawInds(k, t) {
@@ -1428,12 +1430,13 @@ function drawPositions() {
   if (!list.length) { $('posBox').hidden = true; $('posBox').innerHTML = ''; sideCheck(); return; }
   let tot = 0, totPl = 0;
   const rows = list.map(p => { const c = posCalc(p, price); tot += p.amt; totPl += c.pl || 0;
-    return `<tr><td class="name">${esc(posName(p))}</td><td>${px(p.entry)}</td><td>${usd2(p.amt)}</td><td>${p.mkt === 'perp' ? usd2(c.size) : '—'}</td><td class="${cls(c.pl)}">${usd2(c.pl)}</td><td class="${cls(c.pl)}">${pct(c.plPct, 1)}</td>` +
-      `<td>${c.liq ? px(c.liq) + ' <span class="dim">(' + pct(c.liqDist, 1) + ')</span>' : '—'}</td><td class="nowrap"><button data-pos-edit="${p.id}">Editar</button><button data-pos-rm="${p.id}">Apagar</button></td></tr>`; }).join('');
+    return `<div class="pcard"><div class="phead"><b>${esc(posName(p))}</b><span class="${cls(c.pl)}"><b>${usd2(c.pl)}</b> ${pct(c.plPct, 1)}</span></div>` +
+      `<div class="pgrid"><span>Entrada <b>${px(p.entry)}</b></span><span>Aporte <b>${usd2(p.amt)}</b></span>${p.mkt === 'perp' ? `<span>Tamanho <b>${usd2(c.size)}</b></span>` : ''}${c.liq ? `<span>Liquidação <b>${px(c.liq)}</b> <span class="dim">(${pct(c.liqDist, 1)})</span></span>` : ''}</div>` +
+      `<div class="pbtn"><button data-pos-edit="${p.id}">Editar</button><button data-pos-rm="${p.id}">Apagar</button></div></div>`; }).join('');
   $('posBox').hidden = false;
   $('posBox').innerHTML = `<h3>Minhas entradas em ${esc(st.sym)}</h3>` +
     `<div class="kpis">${kpi('Aporte total', usd2(tot))}${kpi('Preço atual', px(price), esc(D.chartEx || st.ex) + ' ' + (mkt() === 'perp' ? 'perpétuo' : 'spot'))}${kpi('Lucro ou prejuízo', usd2(totPl), pct(tot ? totPl/tot : null, 1) + ' sobre o aporte', cls(totPl))}${kpi('Valor agora', usd2(tot + totPl))}</div>` +
-    `<div class="tbl"><table><thead><tr><th class="name">Posição</th><th>Entrada</th><th>Aporte</th><th>Tamanho</th><th>Resultado</th><th>%</th><th>Liquidação</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` +
+    `<div class="pcards">${rows}</div>` +
     `<div class="note">Só uma anotação neste navegador: não envia ordem e não conecta na corretora. Para levar para outro aparelho, use a aba Notas. O cálculo usa o preço do gráfico e não inclui taxas nem funding. A liquidação é aproximada, com margem isolada e 0,5% de manutenção; a da corretora pode ser um pouco diferente.</div>`;
   sideCheck();
 }
@@ -1546,9 +1549,18 @@ $('syncBox').addEventListener('input', e => { if (e.target.id === 'sxIn') syncPr
 $('syncBox').addEventListener('change', e => { if (e.target.id === 'sxFileIn' && e.target.files && e.target.files[0]) { const r = new FileReader(); r.onload = () => { $('sxIn').value = String(r.result || ''); syncPreview(); }; r.readAsText(e.target.files[0]); } });
 drawSync();
 /* coluna lateral do gráfico em telas largas: some quando não há quadro */
-function sideCheck() { const any = ['posBox','wyk','mdl'].some(id => !$(id).hidden); $('chartGrid').classList.toggle('noside', !any); }
+const WIDE = window.matchMedia ? window.matchMedia('(min-width:1600px)') : null;
+function placeResumo() {
+  const body = $('resumoBody'), side = WIDE && WIDE.matches && st.tab === 'resumo';
+  const target = side ? $('sideResumo') : document.querySelector('section[data-pane="resumo"]');
+  if (body.parentNode !== target) target.appendChild(body);
+  document.body.classList.toggle('wideResumo', !!side);
+}
+function sideCheck() { placeResumo(); const any = ['posBox','wyk','mdl'].some(id => !$(id).hidden) || document.body.classList.contains('wideResumo'); $('chartGrid').classList.toggle('noside', !any); }
+if (WIDE) { const f = () => { try { sideCheck(); } catch (e) {} }; if (WIDE.addEventListener) WIDE.addEventListener('change', f); else if (WIDE.addListener) WIDE.addListener(f); }
 
 indChips(); mdlCount();
+try { sideCheck(); } catch (e) {}
 
 function loadAll(keep) { loadCandles(keep); loadRows(); loadExtras(); loadFundHist(); }
 

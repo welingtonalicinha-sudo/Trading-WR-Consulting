@@ -6,7 +6,7 @@
 <title>Painel de trading</title>
 <meta name="theme-color" content="#0d1117">
 <meta http-equiv="Cache-Control" content="no-cache">
-<link rel="stylesheet" href="style.css?v=20261229j">
+<link rel="stylesheet" href="style.css?v=20261229k">
 </head>
 <body>
 <header>
@@ -55,6 +55,7 @@
         </div>
         <div class="chartSide">
           <div id="posBox" hidden></div>
+          <div id="sideResumo"></div>
           <div id="wyk" hidden></div>
           <div id="mdl" hidden></div>
         </div>
@@ -62,12 +63,14 @@
     </section>
 
     <section data-pane="resumo">
+      <div id="resumoBody">
       <div class="kpis" id="kpis"></div>
       <div class="cols">
         <div><h2>Onde está o volume</h2><div class="bars" id="share"></div></div>
         <div><h2>Leitura automática</h2><ul class="read" id="read"></ul>
           <div class="note">Sinais calculados a partir dos números do painel. Não é recomendação de operação.</div></div>
         <div><h2>Social</h2><div id="socMini"></div></div>
+      </div>
       </div>
     </section>
 
@@ -130,6 +133,6 @@
 </div>
 
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
-<script src="app.js?v=20261229j"></script>
+<script src="app.js?v=20261229k"></script>
 </body>
 </html>

@@ -161,3 +161,20 @@ button.star{min-height:32px}
   #chart{height:60vh}
 }
 @media(min-width:1800px){.chartGrid{grid-template-columns:minmax(0,1fr) minmax(440px,30%)}}
+.pcards{display:grid;gap:8px;margin:8px 0}
+.pcard{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.phead{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pgrid{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--muted);margin:4px 0;font-variant-numeric:tabular-nums}
+.pgrid b{color:var(--ink);font-weight:600}
+.pbtn{display:flex;gap:6px;justify-content:flex-end}
+.pbtn button{min-height:32px;padding:2px 12px}
+@media(min-width:1600px){
+  .chartGrid{grid-template-columns:minmax(0,1fr) minmax(520px,34%)}
+  .chartMain{position:sticky;top:62px}
+  .chartSide{position:static;max-height:none;overflow:visible}
+  #chart{height:calc(100vh - 250px - var(--oscH,110px));min-height:380px}
+  .chartSide > div{margin-bottom:12px}
+  #sideResumo .kpis{margin-top:0}
+  #sideResumo h2{margin-top:10px}
+  body.wideResumo section[data-pane="resumo"]{display:none}
+}
