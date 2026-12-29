@@ -1052,7 +1052,7 @@ function drawWyckoff() {
   if (W.err) { $('wyk').innerHTML = `<h3>Simulação Wyckoff</h3><div class="dim">${esc(W.err)}</div>`; return; }
   const dist = W.dir === 'dist', tt = x => x.time + tz, line = (price, color, title, style = 2) => wykLines.push(cs.createPriceLine({price, color, lineWidth:1, lineStyle:style, axisLabelVisible:true, title}));
   line(W.R, '#58a6ff', 'Resistência'); line(W.S, '#58a6ff', 'Suporte'); line(W.inv, '#ef5350', 'Invalidação', 1);
-  if (!W.broken) line(W.T1, '#2ea043', 'Alvo');
+  if (!W.broken) line(W.T1, '#2ea043', W.H/W.S > 1 ? 'Alvo (pouco confiável)' : 'Alvo');
   const mk = W.marks.slice(); mk.push({x:D.candles[D.candles.length - W.N], pos:'aboveBar', c:'#8b949e', s:'square', t:'Início da faixa'});
   M.markers.push(...mk.map(m => ({time:tt(m.x), position:m.pos, color:m.c, shape:m.s, text:m.t})));
   const step = TFSEC[st.tf] || 86400;
@@ -1088,13 +1088,14 @@ function drawWyckoff() {
     if (Z.c.show) band(Z.c.lo, Z.c.hi, tt(W.early || D.candles[D.candles.length - Math.min(W.N, 20)]), end, Z.c.solid);
     if (Z.d.show) band(Z.d.lo, Z.d.hi, tt(W.brk || W.last), end, Z.d.solid);
   }
-  const pc = v => pct(chgOf(v, W.price), 1);
+  const pc = v => pct(chgOf(v, W.price), 1), wide = W.H/W.S > 1;
   const kind = (dist ? 'Distribuição' : 'Acumulação') + (W.auto ? ' (detectada: ' + W.why + ')' : ' (escolhida por você)');
   $('wyk').innerHTML = `<h3>Simulação Wyckoff · ${esc(st.sym)} · ${st.tf} · ${dist ? 'distribuição' : 'acumulação'}</h3>` +
     `<div class="dim">${esc(kind)}</div>` +
     `<div class="${W.broken ? 'err' : ''}"><b>${esc(W.phase)}</b></div>` +
+    (wide ? `<div class="warn"><b>Atenção: a faixa tem ${br((W.H/W.S*100).toFixed(0))}% de altura e não parece uma lateral clássica de Wyckoff.</b> Provavelmente ela pegou um ciclo inteiro, com pernas de alta e de queda, em vez de só a fase lateral. Por isso o alvo, a invalidação e as zonas estão pouco confiáveis. Diminua o número de candles ou use um tempo gráfico menor, até a faixa ficar só na lateral que você enxerga.</div>` : '') +
     `<div class="kpis">${kpi('Suporte', px(W.S), pc(W.S))}${kpi('Resistência', px(W.R), pc(W.R))}${kpi('Altura da faixa', br((W.H/W.S*100).toFixed(1)) + '%')}` +
-    `${W.broken ? '' : kpi('Alvo do cenário', px(W.T1), pc(W.T1) + ' do preço atual', 'pos')}${kpi('Invalidação', px(W.inv), (dist ? 'fechar acima · ' : 'fechar abaixo · ') + pc(W.inv), 'neg')}</div>` +
+    `${W.broken ? '' : kpi('Alvo do cenário' + (wide ? ' (pouco confiável)' : ''), px(W.T1), pc(W.T1) + ' do preço atual', wide ? 'dim' : 'pos')}${kpi('Invalidação' + (wide ? ' (pouco confiável)' : ''), px(W.inv), (dist ? 'fechar acima · ' : 'fechar abaixo · ') + pc(W.inv), wide ? 'dim' : 'neg')}</div>` +
     `<ul>${W.ev.map(e => `<li>${e}</li>`).join('')}</ul>` + (W.broken ? '' : zonesHTML(W, Z)) +
     `<div class="note">Faixa dos últimos ${W.N} candles. Linha amarela tracejada: o caminho se o Wyckoff se confirmar (${dist ? 'perda do suporte, repique fraco e queda até o alvo' : 'teste, rompimento, volta para testar a resistência e alvo'}). Faixas ${dist ? 'vermelhas: zonas de venda' : 'verdes: zonas de entrada'}; cheia quando a fase já aconteceu, clara e tracejada quando ainda é prevista. É um cenário, não uma previsão: a faixa automática pode pegar o trecho errado, o tempo da linha é só ilustrativo e o alvo pela altura da faixa é a regra clássica, mas o mercado pode parar antes ou ir além. Ajuste o número de candles e o tipo para encaixar a faixa que você enxerga.</div>`;
 }

@@ -140,3 +140,5 @@ button.star{min-height:32px}
   nav{top:0}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+.warn{border-left:3px solid var(--acc);background:rgba(240,185,11,.08);padding:8px 10px;margin:8px 0;border-radius:6px}
