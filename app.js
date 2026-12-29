@@ -381,7 +381,7 @@ function socialText(S) {
   return out.join(' ');
 }
 const redditList = R => R && R.top.length ? '<ul class="read">' + R.top.map(p => `<li>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:var(--blue)">${esc(p.t)}</a>` : esc(p.t)} <span class="dim">r/${esc(p.sub)}</span></li>`).join('') + '</ul>' : '';
-const SOC_NOTE = '<div class="note">Fontes: CoinGecko (buscas, votos, seguidores) e Reddit (posts nos fóruns de cripto). Menções no X e vídeos no YouTube precisam de chave paga e ainda não entram aqui.</div>';
+const SOC_NOTE = '<div class="note">Fontes: CoinGecko (buscas, votos, seguidores), CoinMarketCap (watchlists e notícias, buscados pelo robô do repositório) e Reddit (posts nos fóruns de cripto). Os votos de alta e baixa do CoinMarketCap não entram: a consulta deles não respondeu ao robô. Menções no X e vídeos no YouTube precisam de chave paga.</div>';
 async function loadSocial(force) {
   const b = st.sym, key = 'cg2-' + b;
   try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (!force && c && Date.now() - c.at < 10*60e3) { D.social = c; render(); return; } } catch (e) {}
@@ -610,14 +610,18 @@ function socialHTML() {
 function socialMini() {
   const S = D.social;
   if (!S || S.sym !== st.sym || S.loading) return '<div class="dim">Buscando no CoinGecko…</div>';
-  const Cm = D.eval && D.eval.sym === st.sym && D.eval.cmc, cmLine = Cm ? `<div class="dim">No CoinMarketCap: posição #${Cm.rank || '—'}${Cm.pairs ? ', ' + Cm.pairs + ' pares' : ''}, listado desde ${Cm.added ? new Date(Cm.added).toLocaleDateString('pt-BR') : '—'}${Cm.vol ? ', volume 24h ' + usd(Cm.vol) : ''}.</div>` : '';
-  if (S.err) return `<div class="dim">${esc(S.err)}</div>` + cmLine;
+  const Ev = D.eval && D.eval.sym === st.sym ? D.eval : null, Cs = Ev && Ev.cmcSoc;
+  const cmK = Cs ? kpi('Watchlists no CMC', Cs.w != null ? Cs.w.toLocaleString('pt-BR') : '—', Cs.wr ? '#' + Cs.wr.toLocaleString('pt-BR') + ' entre os mais acompanhados' : 'CoinMarketCap') : '';
+  const cmNews = Cs && Cs.news && Cs.news.length ? `<div class="dim">Últimas no CoinMarketCap: ${Cs.news.slice(0, 2).map(n => (n[1] ? new Date(n[1]).toLocaleDateString('pt-BR') + ' · ' : '') + esc(n[0])).join(' | ')}</div>` : '';
+  const cmMiss = Ev && Ev.cmc && !Cs ? '<div class="dim">O social do CoinMarketCap deste token ainda não foi buscado pelo robô; ele atualiza aos poucos os tokens mais usados.</div>' : '';
+  const Cm = Ev && Ev.cmc, cmLine = Cm ? `<div class="dim">No CoinMarketCap: posição #${Cm.rank || '—'}${Cm.pairs ? ', ' + Cm.pairs + ' pares' : ''}, listado desde ${Cm.added ? new Date(Cm.added).toLocaleDateString('pt-BR') : '—'}${Cm.vol ? ', volume 24h ' + usd(Cm.vol) : ''}.</div>` : '';
+  if (S.err) return `<div class="dim">${esc(S.err)}</div>` + (cmK ? `<div class="kpis">${cmK}</div>` : '') + cmLine + cmNews + cmMiss;
   const circ = S.circ && (S.max || S.total) ? S.circ/(S.max || S.total) : null;
   return `<div class="kpis">${kpi('Trending', S.trending >= 0 ? (S.trending + 1) + 'º lugar' : 'Não', 'CoinGecko, 24h', S.trending >= 0 ? 'pos' : '')}` +
     kpi('Sentimento', S.up != null ? br(S.up.toFixed(0)) + '% otimista' : '—', 'votos no CoinGecko', S.up == null ? '' : S.up >= 60 ? 'pos' : S.up <= 40 ? 'neg' : '') +
     kpi(S.tw ? 'Seguidores no X' : 'Acompanhando', S.tw ? S.tw.toLocaleString('pt-BR') : S.watch != null ? S.watch.toLocaleString('pt-BR') : '—', S.tw ? '' : 'listas no CoinGecko') +
-    kpi('Em circulação', circ != null ? br((circ*100).toFixed(1)) + '%' : '—', 'da oferta ' + (S.max ? 'máxima' : 'total'), circ != null && circ < 0.3 ? 'neg' : '') + '</div>' +
-    `<p>${socialText(S)} <a href="#social" style="color:var(--blue)">Ver a aba Social</a></p>` + cmLine + redditList(S.reddit) + SOC_NOTE;
+    kpi('Em circulação', circ != null ? br((circ*100).toFixed(1)) + '%' : '—', 'da oferta ' + (S.max ? 'máxima' : 'total'), circ != null && circ < 0.3 ? 'neg' : '') + cmK + '</div>' +
+    `<p>${socialText(S)} <a href="#social" style="color:var(--blue)">Ver a aba Social</a></p>` + cmLine + cmNews + cmMiss + redditList(S.reddit) + SOC_NOTE;
 }
 
 function status() {
@@ -1570,7 +1574,9 @@ const BURN = /^0x0{30,}(dead)?$|^0x0{24}dead|dead$/i;
 /* ---------- CoinMarketCap (pelo robô do repositório; o CMC não deixa o navegador ler a API dele sem chave) ---------- */
 const CMC_URL = 'https://raw.githubusercontent.com/welingtonalicinha-sudo/Trading-WR-Consulting/data/cmc.json';
 const CMC_CHAIN = {'ethereum':'ethereum','bnb':'binance-smart-chain','bnb-smart-chain-bep20':'binance-smart-chain','solana':'solana','base':'base','arbitrum':'arbitrum-one','polygon':'polygon-pos','optimism-ethereum':'optimistic-ethereum','avalanche':'avalanche','avalanche-c-chain':'avalanche','sonic':'sonic','berachain':'berachain','linea':'linea','zksync':'zksync','zksync-era':'zksync','scroll':'scroll','mantle':'mantle','blast':'blast','fantom':'fantom'};
-let CMCJ = null, CMCAt = 0;
+let CMCJ = null, CMCAt = 0, CMCS = null, CMCSAt = 0;
+const CMCSOC_URL = 'https://raw.githubusercontent.com/welingtonalicinha-sudo/Trading-WR-Consulting/data/cmcsoc.json';
+async function cmcSoc() { if (CMCS && Date.now() - CMCSAt < 20*60e3) return CMCS; const j = await getJSON(CMCSOC_URL + '?t=' + Math.floor(Date.now()/600e3), 25000); CMCS = j; CMCSAt = Date.now(); return j; }
 async function cmcData() { if (CMCJ && Date.now() - CMCAt < 30*60e3) return CMCJ; const j = await getJSON(CMC_URL + '?t=' + Math.floor(Date.now()/600e3), 25000); CMCJ = j; CMCAt = Date.now(); return j; }
 function cmcPick(j, sym, plats, name) {
   const l = (j && j.coins || {})[sym] || []; if (!l.length) return null;
@@ -1581,7 +1587,7 @@ function cmcPick(j, sym, plats, name) {
   return {id:x[0], slug:x[1], name:x[2], rank:x[3], chain:x[5], addr:x[6], mcap:x[7], fdv:x[8], circ:x[9], total:x[10], max:x[11], vol:x[12], added:x[13], pairs:x[14], at:j.at, sure, others:l.length - 1};
 }
 async function loadEval(force) {
-  const b = st.sym, key = 'ev6-' + b;
+  const b = st.sym, key = 'ev7-' + b;
   try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (!force && c && Date.now() - c.at < 30*60e3) { D.eval = c; render(); return; } } catch (e) {}
   if (D.eval && D.eval.loading && D.eval.sym === b) return;
   D.eval = {loading:true, sym:b}; render();
@@ -1613,6 +1619,7 @@ async function loadEval(force) {
   try {
     const c = cmcPick(await cmcData(), b, out.plats, out.name);
     if (c) { out.cmc = c; out.cmcOk = true;
+      try { const sj = await cmcSoc(); out.cmcSoc = sj.data && sj.data[c.id] || null; if (!out.cmcSoc) out.cmcSocMiss = sj.total || true; } catch (e) { out.errs.cmcsoc = e.message; }
       if ((!out.plats || !out.plats.length) && c.addr) { const ch = CMC_CHAIN[c.chain] || c.chain; out.plats = [{chain:ch, addr:c.addr}]; out.chain = ch; out.addr = c.addr; out.native = false; out.addrFrom = 'CoinMarketCap'; }
       if (out.mcap == null && c.mcap) Object.assign(out, {mcap:c.mcap, fdv:c.fdv, circ:c.circ, total:c.total, max:c.max, vol:c.vol, fromCMC:true});
       if (!out.name) out.name = c.name;
@@ -1727,7 +1734,9 @@ function evalItems(T) {
   const days = firstT ? Math.floor((Date.now() - firstT)/86400e3) : null, dd = t => new Date(t).toLocaleDateString('pt-BR');
   add(5, 'Idade (primeiro registro)', days == null ? '—' : `${dd(firstT)} · ${days} dias` + (cands.length > 1 ? ' · ' + cands.map(x => x[1] + ' desde ' + dd(x[0])).join(', ') : ''), 'menos de 30 dias: token novo, padrão de estreia do Wyckoff', days == null ? 'na' : days < 30 ? 'att' : 'ok', cands.length ? cands.sort((a, z) => a[0] - z[0])[0][1] + ' (o que começou antes)' : 'CoinGecko');
   add(5, 'Distância do topo histórico', E.athChg == null ? '—' : br(E.athChg.toFixed(1)) + '% do topo de ' + px(E.ath) + (E.athDate ? ' em ' + new Date(E.athDate).toLocaleDateString('pt-BR') : ''), 'informativo', 'info', 'CoinGecko');
-  add(5, 'Notícias, acusações e equipe', 'não verificado', 'scam, exploit, hack, ZachXBT, deslistagem', 'nv', 'Peça no chat: eu pesquiso as notícias.');
+  const NW = E.cmcSoc && E.cmcSoc.news || [];
+  if (E.cmcSoc) add(5, 'Notícias recentes', NW.length ? `${NW.length} no CoinMarketCap · a mais nova em ${NW[0][1] ? new Date(NW[0][1]).toLocaleDateString('pt-BR') : '—'}: ${NW[0][0]}` : 'nenhuma notícia no CoinMarketCap', 'leia os títulos abaixo', 'info', 'CoinMarketCap (robô)');
+  add(5, 'Acusações, equipe e deslistagem', 'não verificado', 'scam, exploit, hack, ZachXBT, deslistagem', 'nv', 'Peça no chat: eu pesquiso as notícias.');
   return items;
 }
 const usdN = v => v == null ? '—' : br(v >= 1e9 ? (v/1e9).toFixed(2) + ' bi' : v >= 1e6 ? (v/1e6).toFixed(2) + ' mi' : v >= 1e3 ? (v/1e3).toFixed(1) + ' mil' : v.toFixed(0));
@@ -1778,12 +1787,13 @@ function drawEval(T) {
   const G = E.gp, hl = G && G.holders.length ? `<h3>10 maiores carteiras</h3><div class="tbl"><table><thead><tr><th class="name">Carteira</th><th>% da oferta</th><th>Tipo</th><th>Ver</th></tr></thead><tbody>${G.holders.slice(0, 10).map(h => `<tr><td class="name mono" title="${esc(h.a)}">${esc(h.a.slice(0, 6) + '…' + h.a.slice(-4))}</td><td>${br(((h.p || 0)*100).toFixed(2))}%</td><td class="dim" style="text-align:left">${esc(holderType(h, E))}</td><td class="nowrap">${addrLinks(h.a, E.chain)}</td></tr>`).join('')}</tbody></table></div><div class="note">Pools de liquidez das DEX (cruzadas com o DexScreener e o GoPlus), carteiras com nome (corretoras), travadas e de queima ficam fora da soma dos 10 maiores. O painel procura o nome de cada contrato no Sourcify: trava, vesting, staking e ponte saem da soma; tesouraria, multisig e contratos não identificados continuam na soma, porque a equipe pode mexer neles. Abra o explorador para conferir o nome do contrato.</div>` : '';
   const pl = E.dex && E.dex.pools && E.dex.pools.length ? `<h3>Pools de liquidez (DexScreener)</h3><div class="tbl"><table><thead><tr><th class="name">Pool</th><th>Endereço</th><th>Liquidez</th><th>Volume 24h</th><th>Compras / vendas 24h</th><th>Idade</th></tr></thead><tbody>${E.dex.pools.map(p => `<tr><td class="name">${esc(p.dex + (p.labels.length ? ' ' + p.labels.join(' ') : '') + ' · ' + st.sym + '/' + (p.quote || '?'))}</td><td class="mono">${esc(p.addr.slice(0, 6) + '…' + p.addr.slice(-4))} ${addrLinks(p.addr, E.chain, true)}</td><td>${usd(p.liq)}</td><td>${usd(p.vol)}</td><td>${p.buys != null ? p.buys.toLocaleString('pt-BR') + ' / ' + (p.sells || 0).toLocaleString('pt-BR') : '—'}</td><td>${p.created ? Math.floor((Date.now() - p.created)/86400e3) + ' dias' : '—'}</td></tr>`).join('')}</tbody></table></div><div class="note">O DexScreener conta transações de compra e venda, não quantas carteiras diferentes compraram ou venderam.</div>` : '';
   const mk = E.markets && E.markets.length ? `<h3>Onde negocia (CoinGecko)</h3><div class="tbl"><table><thead><tr><th class="name">Corretora</th><th>Par</th><th>Volume 24h</th><th>Spread</th><th>+2%</th><th>−2%</th></tr></thead><tbody>${E.markets.map(m => `<tr><td class="name">${esc(m.ex || '')}</td><td>${esc(m.pair)}</td><td>${usd(m.vol)}</td><td>${m.spread != null ? br(m.spread.toFixed(2)) + '%' : '—'}</td><td>${usd(m.up)}</td><td>${usd(m.dn)}</td></tr>`).join('')}</tbody></table></div><div class="dim">${E.nMarkets || 0} mercados no total.</div>` : '';
-  const errs = Object.entries(E.errs || {}).filter(([k]) => k !== 'gp' || E.addr).map(([k, m]) => ({cg:'CoinGecko', cmc:'CoinMarketCap (robô)', markets:'CoinGecko (mercados)', age:'CoinGecko (histórico)', gp:'GoPlus (contrato e carteiras)', dex:'DexScreener'}[k] + ': ' + m));
+  const errs = Object.entries(E.errs || {}).filter(([k]) => k !== 'gp' || E.addr).map(([k, m]) => ({cg:'CoinGecko', cmc:'CoinMarketCap (robô)', cmcsoc:'Social do CoinMarketCap (robô)', markets:'CoinGecko (mercados)', age:'CoinGecko (histórico)', gp:'GoPlus (contrato e carteiras)', dex:'DexScreener'}[k] + ': ' + m));
   box.innerHTML = `<div class="evHead"><div><b class="${V[Vd.v][1]}" style="font-size:20px">${head}</b> <span class="dim">· ${Vd.c.ok} aprovados, ${Vd.c.att} em atenção, ${Vd.c.bad} reprovados, ${Vd.c.na} sem dado ou não verificados</span></div><button id="evGo">Atualizar</button></div>` +
     `<div>${esc(why)}</div>` + (E.native ? '<div class="warnbox">Nem o CoinGecko nem o CoinMarketCap têm contrato para este token: ele é a moeda da própria rede ou o contrato não foi cadastrado. Sem contrato, não dá para ver as maiores carteiras, as pools nem a segurança do contrato.</div>' : '') +
     (E.platLiq && E.platLiq.length > 1 ? `<div class="dim">Redes do token: ${E.platLiq.map(x => esc(CHAIN_NAME[x.chain] || x.chain) + ' ' + (x.n ? usd(x.liq) : 'sem pool')).join(' · ')}</div>` : '') + (E.name ? `<div class="dim">${esc(E.name)}${E.cats && E.cats.length ? ' · ' + esc(E.cats.join(', ')) : ''}${E.addrFrom ? ' · contrato tirado do ' + esc(E.addrFrom) : ''}${E.chain ? ' · contrato usado: ' + esc(CHAIN_NAME[E.chain] || E.chain) + ' ' + esc(E.addr.slice(0, 6) + '…' + E.addr.slice(-4)) + (E.chainWhy ? ' (' + esc(E.chainWhy) + (E.platLiq && E.platLiq.length > 1 ? ', de ' + E.platLiq.length + ' redes' : '') + ')' : '') : ''}${E.at ? ' · dados de ' + new Date(E.at).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : ''}</div>` : '') +
     [1, 2, 3, 4, 5].map(n => `<h3>${n}. ${blk[n]}</h3><div class="tbl"><table class="evt"><thead><tr><th class="name">Item</th><th>Valor</th><th>Veredito</th><th>Referência</th><th>Fonte</th></tr></thead><tbody>${rows(n)}</tbody></table></div>`).join('') +
     `<div class="dim" style="margin-top:6px">Fontes lidas pelo seu navegador agora: ${[['CoinGecko', E.mcap != null && !E.fromCMC], ['CoinMarketCap', E.cmcOk], ['GoPlus', E.gpOk], ['DexScreener', E.dexOk]].concat(E.srcOk != null ? [['Sourcify', E.srcOk]] : []).map(([n, ok]) => `${n} <b class="${ok ? 'pos' : 'neg'}">${ok ? 'ok' : 'não respondeu'}</b>`).join(' · ')}</div>` +
+    (E.cmcSoc && E.cmcSoc.news && E.cmcSoc.news.length ? `<h3>Notícias no CoinMarketCap</h3><ul>${E.cmcSoc.news.map(n => `<li>${n[1] ? new Date(n[1]).toLocaleDateString('pt-BR') + ' · ' : ''}${n[3] && /^https:\/\/coinmarketcap\.com\//.test(n[3]) ? `<a href="${esc(n[3])}" target="_blank" rel="noopener noreferrer">${esc(n[0])}</a>` : esc(n[0])}${n[2] ? ' <span class="dim">(' + esc(n[2]) + ')</span>' : ''}</li>`).join('')}</ul><div class="note">Títulos como o CoinMarketCap publica, de várias fontes. Notícia não é confirmação: leia antes de agir.</div>` : '') +
     hl + pl + mk + (errs.length ? `<div class="note">Não respondeu agora: ${esc(errs.join(' · '))}.</div>` : '') +
     `<div class="note">Referências do guia de treinamento. Desbloqueios, movimentações de baleias e notícias não têm fonte grátis que o navegador consiga ler: peça no chat. Material para estudo, não recomendação de compra ou venda.</div>`;
 }
