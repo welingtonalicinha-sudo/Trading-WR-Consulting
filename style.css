@@ -178,3 +178,12 @@ button.star{min-height:32px}
   #sideResumo h2{margin-top:10px}
   body.wideResumo section[data-pane="resumo"]{display:none}
 }
+.badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:13px;font-weight:600;background:var(--bg);border:1px solid currentColor;white-space:nowrap}
+.warnc{color:var(--acc)}
+.evMini{background:var(--panel);border-radius:10px;padding:10px 14px;line-height:1.5}
+button.link{background:none;border:0;min-height:0;padding:0 2px;color:var(--blue);text-decoration:underline;cursor:pointer;font-size:inherit}
+.evHead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+#evBox h3{font-size:15px;margin:16px 0 6px}
+#evBox table.evt td,#evBox table.evt th{text-align:left;white-space:normal}
+#evBox table.evt td:nth-child(1){min-width:200px}
+.mono{font-family:ui-monospace,monospace}
