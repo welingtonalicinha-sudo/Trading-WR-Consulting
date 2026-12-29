@@ -10,7 +10,7 @@ const EMAS = [{p:9,c:'#f0b90b'},{p:21,c:'#58a6ff'},{p:50,c:'#d2a8ff'},{p:200,c:'
 const EXS = ['Binance','OKX','Bybit','Bitget','Gate','MEXC'];
 const st = {sym:'BTC', tf:'1h', ex:'Binance', tab:'resumo', emaOn:{9:true,21:true,50:true,200:false}};
 try { Object.assign(st, JSON.parse(localStorage.getItem('painel3') || '{}')); } catch (e) {}
-const save = () => { try { localStorage.setItem('painel3', JSON.stringify({sym:st.sym, tf:st.tf, ex:st.ex, tab:st.tab, emaOn:st.emaOn, wyk:st.wyk, wykN:st.wykN, inds:st.inds, mdl:st.mdl, msL:st.msL, dvP:st.dvP, avA:st.avA, avT:st.avT, fibN:st.fibN})); } catch (e) {} };
+const save = () => { try { localStorage.setItem('painel3', JSON.stringify({sym:st.sym, tf:st.tf, ex:st.ex, tab:st.tab, emaOn:st.emaOn, wyk:st.wyk, wykN:st.wykN, wykMode:st.wykMode, inds:st.inds, mdl:st.mdl, msL:st.msL, dvP:st.dvP, avA:st.avA, avT:st.avT, fibN:st.fibN})); } catch (e) {} };
 const D = {rows:{}, candles:[], extras:{}, fhist:[], social:null};
 
 const $ = id => document.getElementById(id);
@@ -911,52 +911,121 @@ $('tFav').addEventListener('click', e => {
 let wykLines = [], wykPath = null, wykZones = [];
 const quant = (a, q) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.max(0, Math.floor(q*(s.length - 1))))] : null; };
 const fmtWhen = t => { const d = new Date(t*1000); return ['1d','1w','1M'].includes(st.tf) ? d.toLocaleDateString('pt-BR') : d.toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}); };
-function wyckoff(k, N) {
+function wyckoff(k, N, mode) {
   if (k.length < 30) return {err:'Poucos candles neste tempo gráfico para montar a faixa. Tente um tempo menor.'};
   N = Math.max(20, Math.min(N, k.length - 1));
   const W = k.slice(-N), base = W.slice(0, -3);
   const S = quant(base.map(x => x.low), 0.1), R = quant(base.map(x => x.high), 0.9), H = R - S;
   if (!(H > 0)) return {err:'Não achei uma faixa nesse trecho.'};
-  const medV = quant(W.map(x => x.vol || 0), 0.5) || 0;
+  const medV = quant(W.map(x => x.vol || 0), 0.5) || 0, mid = (S + R)/2;
+  /* acumulação vem depois de queda; distribuição vem depois de alta */
+  let dir = mode === 'acc' || mode === 'dist' ? mode : null, why = '';
+  if (!dir) {
+    const pre = k.slice(Math.max(0, k.length - 2*N), k.length - N);
+    if (pre.length >= 10) { const pm = quant(pre.map(x => x.close), 0.5); dir = pm < mid ? 'dist' : 'acc'; why = pm < mid ? 'o preço vinha de baixo antes da faixa' : 'o preço vinha de cima antes da faixa'; }
+    else { dir = W[0].close < mid ? 'dist' : 'acc'; why = W[0].close < mid ? 'a faixa começou na parte de baixo' : 'a faixa começou na parte de cima, como num token novo que estreou alto'; }
+  }
   const firstPart = W.slice(0, Math.max(5, Math.floor(W.length*0.6)));
   const heavy = firstPart.filter(x => (x.vol || 0) >= 1.5*medV);
-  const sc = (heavy.length ? heavy : firstPart).reduce((a, x) => x.low < a.low ? x : a);
   const after = t => W.filter(x => x.time > t);
-  const springs = after(sc.time).filter(x => x.low < S && x.close > S);
-  const spring = springs.length ? springs[springs.length - 1] : null;
-  const test = spring ? after(spring.time).find(x => x.low <= S + 0.25*H && x.low > (spring.low) && (x.vol || 0) < medV) : null;
-  const sos = after((spring || sc).time).find(x => x.close > R && (x.vol || 0) >= 1.5*medV) || null;
   const last = k[k.length - 1], price = last.close;
-  const inv = springs.length ? Math.min(...springs.map(x => x.low)) : Math.min(...W.map(x => x.low));
-  const T1 = R + H;
+  const common = {N, S, R, H, medV, price, last, dir, auto:!(mode === 'acc' || mode === 'dist'), why};
+  if (dir === 'acc') {
+    const sc = (heavy.length ? heavy : firstPart).reduce((a, x) => x.low < a.low ? x : a);
+    const springs = after(sc.time).filter(x => x.low < S && x.close > S);
+    const spring = springs.length ? springs[springs.length - 1] : null;
+    const test = spring ? after(spring.time).find(x => x.low <= S + 0.25*H && x.low > spring.low && (x.vol || 0) < medV) : null;
+    const sos = after((spring || sc).time).find(x => x.close > R && (x.vol || 0) >= 1.5*medV) || null;
+    const lps = sos ? after(sos.time).find(x => x.low <= R + 0.05*H && x.close > R - 0.15*H && (x.vol || 0) < medV) || null : null;
+    const inv = springs.length ? Math.min(...springs.map(x => x.low)) : Math.min(...W.map(x => x.low));
+    const T1 = R + H;
+    let phase, broken = false;
+    if (price < inv) { broken = true; phase = 'Cenário caiu: o preço fechou abaixo do fundo que sustentava a acumulação.'; }
+    else if (sos && price > R + 0.5*H) phase = 'Fase E: o preço já saiu da faixa e está em tendência de alta.';
+    else if (sos) phase = lps ? 'Fase D: houve rompimento com volume e a volta para testar a resistência (LPS). O cenário espera a alta seguir até o alvo.' : 'Fase D: houve rompimento da resistência com volume. Falta a volta para testar a resistência (LPS) e seguir.';
+    else if (spring && test) phase = 'Fase C para D: houve spring e teste com volume baixo. Falta o rompimento da resistência com volume.';
+    else if (spring) phase = 'Fase C: houve spring. Falta um teste com volume baixo e depois o rompimento.';
+    else phase = 'Fase B: o preço está construindo a faixa. Ainda não houve spring nem rompimento.';
+    const marks = [{x:sc, pos:'belowBar', c:'#ef5350', s:'arrowUp', t:'SC'}];
+    if (spring) marks.push({x:spring, pos:'belowBar', c:'#f0b90b', s:'arrowUp', t:'Spring'});
+    if (test) marks.push({x:test, pos:'belowBar', c:'#d2a8ff', s:'circle', t:'Teste'});
+    if (sos) marks.push({x:sos, pos:'aboveBar', c:'#2ea043', s:'arrowDown', t:'SOS'});
+    if (lps) marks.push({x:lps, pos:'belowBar', c:'#2ea043', s:'circle', t:'LPS'});
+    const ev = [`Clímax de venda (SC) em ${fmtWhen(sc.time)}, fundo ${px(sc.low)}`,
+      spring ? `Spring em ${fmtWhen(spring.time)}: pavio até ${px(spring.low)} e fechamento de volta dentro da faixa` : 'Spring: ainda não houve',
+      test ? `Teste com volume baixo em ${fmtWhen(test.time)}` : 'Teste com volume baixo: ainda não houve',
+      sos ? `Rompimento da resistência com volume (SOS) em ${fmtWhen(sos.time)}` : 'Rompimento da resistência com volume (SOS): ainda não houve'];
+    if (sos) ev.push(lps ? `Volta para testar a resistência (LPS) em ${fmtWhen(lps.time)}` : 'Volta para testar a resistência (LPS): ainda não houve');
+    return {...common, early:spring, brk:sos, inv, T1, phase, broken, marks, ev};
+  }
+  /* distribuição: BC, AR, ST, UTAD, SOW, LPSY */
+  const bc = (heavy.length ? heavy : firstPart).reduce((a, x) => x.high > a.high ? x : a);
+  const arWin = after(bc.time).slice(0, Math.max(5, Math.floor(N*0.35)));
+  const ar = arWin.length ? arWin.reduce((a, x) => x.low < a.low ? x : a) : null;
+  const stt = ar ? after(ar.time).find(x => x.high >= R - 0.15*H && x.high <= bc.high*1.02 && (x.vol || 0) < medV) || null : null;
+  const utads = after(bc.time).filter(x => x.high > R && x.close < R);
+  const utad = utads.length ? utads[utads.length - 1] : null;
+  const sow = after((utad || stt || ar || bc).time).find(x => x.close < S && (x.vol || 0) >= 1.5*medV) || null;
+  const lpsy = sow ? after(sow.time).find(x => x.high >= S - 0.05*H && x.close < S + 0.15*H && (x.vol || 0) < medV) || null : null;
+  const inv = utads.length ? Math.max(...utads.map(x => x.high)) : Math.max(...W.map(x => x.high));
+  const logT = S - H <= 0.2*S, T1 = logT ? S*S/R : S - H;
   let phase, broken = false;
-  if (price < inv) { broken = true; phase = 'Cenário caiu: o preço fechou abaixo do fundo que sustentava a acumulação.'; }
-  else if (sos && price > R + 0.5*H) phase = 'Fase E: o preço já saiu da faixa e está em tendência de alta.';
-  else if (sos) phase = 'Fase D: houve rompimento da resistência com volume. Falta a volta para testar a resistência (LPS) e seguir.';
-  else if (spring && test) phase = 'Fase C para D: houve spring e teste com volume baixo. Falta o rompimento da resistência com volume.';
-  else if (spring) phase = 'Fase C: houve spring. Falta um teste com volume baixo e depois o rompimento.';
-  else phase = 'Fase B: o preço está construindo a faixa. Ainda não houve spring nem rompimento.';
-  return {N, S, R, H, medV, sc, spring, test, sos, inv, T1, price, last, phase, broken};
+  if (price > inv) { broken = true; phase = 'Cenário caiu: o preço fechou acima do topo que segurava a distribuição.'; }
+  else if (sow && price < S - 0.5*(S - T1)) phase = 'Fase E: o preço já saiu da faixa e está em tendência de baixa.';
+  else if (sow) phase = lpsy ? 'Fase D: houve sinal de fraqueza (SOW) e o repique fraco (LPSY). O cenário espera a queda seguir até o alvo.' : 'Fase D: houve sinal de fraqueza (SOW), a perda do suporte com volume. Falta o repique fraco (LPSY) até perto do suporte perdido, e então a queda seguir.';
+  else if (utad && price < S) phase = 'Fase C para D: houve UTAD e o preço já está abaixo do suporte, mas sem volume forte. Um SOW com volume confirma; um repique fraco até o suporte seria o LPSY.';
+  else if (utad) phase = 'Fase C: houve UTAD, um rompimento falso do topo que voltou para dentro da faixa. Falta a perda do suporte com volume (SOW).';
+  else phase = 'Fase B: o preço está construindo a faixa de distribuição. Ainda não houve UTAD nem perda do suporte.';
+  const marks = [{x:bc, pos:'aboveBar', c:'#ef5350', s:'arrowDown', t:'BC'}];
+  if (ar) marks.push({x:ar, pos:'belowBar', c:'#8b949e', s:'arrowUp', t:'AR'});
+  if (stt) marks.push({x:stt, pos:'aboveBar', c:'#d2a8ff', s:'circle', t:'ST'});
+  if (utad) marks.push({x:utad, pos:'aboveBar', c:'#f0b90b', s:'arrowDown', t:'UTAD'});
+  if (sow) marks.push({x:sow, pos:'belowBar', c:'#ef5350', s:'arrowDown', t:'SOW'});
+  if (lpsy) marks.push({x:lpsy, pos:'aboveBar', c:'#ff7b72', s:'circle', t:'LPSY'});
+  const ev = [`Clímax de compra (BC) em ${fmtWhen(bc.time)}, topo ${px(bc.high)}`,
+    ar ? `Reação automática (AR) em ${fmtWhen(ar.time)}, fundo ${px(ar.low)}, que marca o suporte da faixa` : 'Reação automática (AR): ainda não houve',
+    stt ? `Teste secundário (ST) em ${fmtWhen(stt.time)}: voltou perto do topo com volume baixo` : 'Teste secundário (ST) com volume baixo: não achei',
+    utad ? `UTAD em ${fmtWhen(utad.time)}: pavio até ${px(utad.high)} e fechamento de volta dentro da faixa` : 'UTAD (rompimento falso do topo): ainda não houve',
+    sow ? `Sinal de fraqueza (SOW) em ${fmtWhen(sow.time)}: fechou abaixo do suporte com volume` : 'Sinal de fraqueza (SOW), perda do suporte com volume: ainda não houve'];
+  if (sow) ev.push(lpsy ? `Repique fraco (LPSY) em ${fmtWhen(lpsy.time)}, com volume baixo` : 'Repique fraco (LPSY) até perto do suporte perdido: ainda não houve');
+  if (logT) ev.push('A altura da faixa é maior que o próprio suporte, então o alvo usa a mesma queda em porcentagem (escala log) em vez de suporte menos a altura.');
+  return {...common, early:utad, brk:sow, inv, T1, phase, broken, marks, ev};
 }
-/* zonas de entrada: C (agressiva, no spring/teste) e D (mais segura, na volta para testar a resistência rompida) */
+/* zonas: acumulação = compra no spring/teste (C) e na volta à resistência (D); distribuição = venda no UTAD (C) e no LPSY (D) */
 function wykEntryZones(W) {
+  const inZone = (lo, hi) => W.price >= lo && W.price <= hi;
+  if (W.dir === 'dist') {
+    const stopC = W.inv*1.01;
+    let cHi = Math.min(W.R + 0.05*W.H, W.inv*0.995), cLo = W.R - 0.15*W.H;
+    if (cHi <= cLo) cHi = W.R + 0.02*W.H;
+    const dLo = W.S - 0.03*W.H, dHi = W.S + 0.12*W.H, stopD = W.S + 0.25*W.H;
+    const rr = (lo, hi, stop) => { const e = (lo + hi)/2, risk = stop - e, rew = e - W.T1; return {e, risk, rew, ratio:risk > 0 ? rew/risk : null}; };
+    return {
+      c:{lo:cLo, hi:cHi, stop:stopC, ...rr(cLo, cHi, stopC), show:!W.brk && (W.early || W.price > W.S), solid:!!W.early, now:inZone(cLo, cHi)},
+      d:{lo:dLo, hi:dHi, stop:stopD, ...rr(dLo, dHi, stopD), show:true, solid:!!W.brk, now:!!W.brk && inZone(dLo, dHi)}
+    };
+  }
   const stopC = W.inv*0.99;
   let cLo = Math.max(W.S - 0.05*W.H, W.inv*1.005), cHi = W.S + 0.15*W.H;
   if (cLo >= cHi) cLo = W.S - 0.02*W.H;
   const dLo = W.R - 0.12*W.H, dHi = W.R + 0.03*W.H, stopD = W.S + 0.5*W.H;
   const rr = (lo, hi, stop) => { const e = (lo + hi)/2, risk = e - stop, rew = W.T1 - e; return {e, risk, rew, ratio:risk > 0 ? rew/risk : null}; };
-  const inZone = (lo, hi) => W.price >= lo && W.price <= hi;
   return {
-    c:{lo:cLo, hi:cHi, stop:stopC, ...rr(cLo, cHi, stopC), show:!W.sos && (W.spring || W.price < W.R), solid:!!W.spring, now:inZone(cLo, cHi)},
-    d:{lo:dLo, hi:dHi, stop:stopD, ...rr(dLo, dHi, stopD), show:true, solid:!!W.sos, now:!!W.sos && inZone(dLo, dHi)}
+    c:{lo:cLo, hi:cHi, stop:stopC, ...rr(cLo, cHi, stopC), show:!W.brk && (W.early || W.price < W.R), solid:!!W.early, now:inZone(cLo, cHi)},
+    d:{lo:dLo, hi:dHi, stop:stopD, ...rr(dLo, dHi, stopD), show:true, solid:!!W.brk, now:!!W.brk && inZone(dLo, dHi)}
   };
 }
 function zonesHTML(W, Z) {
-  const r = z => z.ratio != null ? br(z.ratio.toFixed(1)) + ' para 1' : '—';
-  const row = (name, z, when) => `<li><b>${name}:</b> ${px(z.lo)} a ${px(z.hi)} · stop abaixo de ${px(z.stop)} (${pct(chgOf(z.stop, z.e), 1)} da entrada média) · risco/retorno até o alvo ${r(z)}. ${when}${z.now ? ' <b class="pos">O preço está dentro desta zona agora.</b>' : ''}</li>`;
+  const r = z => z.ratio != null ? br(z.ratio.toFixed(1)) + ' para 1' : '—', dist = W.dir === 'dist';
+  const row = (name, z, when) => `<li><b>${name}:</b> ${px(z.lo)} a ${px(z.hi)} · stop ${dist ? 'acima' : 'abaixo'} de ${px(z.stop)} (${pct(chgOf(z.stop, z.e), 1)} da entrada média) · risco/retorno até o alvo ${r(z)}. ${when}${z.now ? ' <b class="pos">O preço está dentro desta zona agora.</b>' : ''}</li>`;
   const items = [];
-  if (Z.c.show) items.push(row('Entrada agressiva (fase C, no spring e no teste)', Z.c, W.spring ? 'Já houve spring: a entrada vale no teste com volume baixo dentro da faixa verde.' : 'Ainda sem spring: a faixa verde clara mostra onde ele deveria acontecer.'));
-  items.push(row('Entrada mais segura (fase D, volta para testar a resistência)', Z.d, W.sos ? 'Já houve rompimento com volume: a entrada vale na volta do preço até a faixa verde, se o volume cair na volta.' : 'Zona prevista, em verde tracejado: só vale depois de um rompimento da resistência com volume.'));
+  if (dist) {
+    if (Z.c.show) items.push(row('Venda agressiva (fase C, no UTAD)', Z.c, W.early ? 'Já houve UTAD: a venda vale num novo teste do topo que falhe com volume baixo, dentro da faixa vermelha.' : 'Ainda sem UTAD: a faixa vermelha clara mostra onde um rompimento falso do topo costuma acontecer.'));
+    items.push(row('Venda mais segura (fase D, no repique fraco LPSY)', Z.d, W.brk ? 'Já houve SOW: a venda vale no repique até a faixa vermelha, se o volume for baixo na subida.' : 'Zona prevista, em vermelho tracejado: só vale depois da perda do suporte com volume (SOW).'));
+    return `<h3 style="margin-top:10px">Zonas de venda (short)</h3><ul>${items.join('')}</ul>`;
+  }
+  if (Z.c.show) items.push(row('Entrada agressiva (fase C, no spring e no teste)', Z.c, W.early ? 'Já houve spring: a entrada vale no teste com volume baixo dentro da faixa verde.' : 'Ainda sem spring: a faixa verde clara mostra onde ele deveria acontecer.'));
+  items.push(row('Entrada mais segura (fase D, volta para testar a resistência)', Z.d, W.brk ? 'Já houve rompimento com volume: a entrada vale na volta do preço até a faixa verde, se o volume cair na volta.' : 'Zona prevista, em verde tracejado: só vale depois de um rompimento da resistência com volume.'));
   return `<h3 style="margin-top:10px">Zonas de entrada</h3><ul>${items.join('')}</ul>`;
 }
 function wykClear() {
@@ -970,58 +1039,60 @@ function drawWyckoff() {
   wykClear();
   $('wyk').hidden = !st.wyk; $('wykNBox').hidden = !st.wyk;
   if (!st.wyk) return;
-  const W = wyckoff(D.candles, st.wykN || 60);
+  const W = wyckoff(D.candles, st.wykN || 60, st.wykMode || 'auto');
   if (W.err) { $('wyk').innerHTML = `<h3>Simulação Wyckoff</h3><div class="dim">${esc(W.err)}</div>`; return; }
-  const tt = x => x.time + tz, line = (price, color, title, style = 2) => wykLines.push(cs.createPriceLine({price, color, lineWidth:1, lineStyle:style, axisLabelVisible:true, title}));
+  const dist = W.dir === 'dist', tt = x => x.time + tz, line = (price, color, title, style = 2) => wykLines.push(cs.createPriceLine({price, color, lineWidth:1, lineStyle:style, axisLabelVisible:true, title}));
   line(W.R, '#58a6ff', 'Resistência'); line(W.S, '#58a6ff', 'Suporte'); line(W.inv, '#ef5350', 'Invalidação', 1);
   if (!W.broken) line(W.T1, '#2ea043', 'Alvo');
-  const mk = [{x:W.sc, pos:'belowBar', c:'#ef5350', s:'arrowUp', t:'SC'}];
-  if (W.spring) mk.push({x:W.spring, pos:'belowBar', c:'#f0b90b', s:'arrowUp', t:'Spring'});
-  if (W.test) mk.push({x:W.test, pos:'belowBar', c:'#d2a8ff', s:'circle', t:'Teste'});
-  if (W.sos) mk.push({x:W.sos, pos:'aboveBar', c:'#2ea043', s:'arrowDown', t:'Rompimento'});
-  mk.push({x:D.candles[D.candles.length - W.N], pos:'aboveBar', c:'#8b949e', s:'square', t:'Início da faixa'});
+  const mk = W.marks.slice(); mk.push({x:D.candles[D.candles.length - W.N], pos:'aboveBar', c:'#8b949e', s:'square', t:'Início da faixa'});
   M.markers.push(...mk.map(m => ({time:tt(m.x), position:m.pos, color:m.c, shape:m.s, text:m.t})));
+  const step = TFSEC[st.tf] || 86400;
   if (!W.broken) {
-    const step = TFSEC[st.tf] || 86400, n = Math.max(3, Math.round(W.N*0.12));
-    const pts = [[0, W.price]];
-    if (!W.sos && !W.spring) pts.push([n, W.S + 0.05*W.H]);
-    if (!W.sos && W.spring && !W.test) pts.push([n, W.S + 0.3*W.H]);
-    if (!W.sos) pts.push([pts.length*n, W.R + 0.05*W.H]);
-    pts.push([pts.length*n, W.R - 0.1*W.H]);
+    const n = Math.max(3, Math.round(W.N*0.12)), pts = [[0, W.price]];
+    if (!dist) {
+      if (!W.brk && !W.early) pts.push([n, W.S + 0.05*W.H]);
+      if (!W.brk && W.early) pts.push([n, W.S + 0.3*W.H]);
+      if (!W.brk) pts.push([pts.length*n, W.R + 0.05*W.H]);
+      pts.push([pts.length*n, W.R - 0.1*W.H]);
+    } else {
+      if (!W.brk && !W.early && W.price < W.R) pts.push([n, W.R - 0.05*W.H]);
+      if (!W.brk && W.price > W.S) pts.push([pts.length*n, W.S - 0.05*W.H]);
+      pts.push([pts.length*n, Math.max(W.price, W.S + 0.08*W.H)]);
+    }
     pts.push([pts.length*n + 2*n, W.T1]);
     wykPath = chart.addLineSeries({color:'#f0b90b', lineWidth:2, lineStyle:2, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
     wykPath.setData(pts.map(([i, v]) => ({time:tt(W.last) + i*step, value:v})));
     W.endT = tt(W.last) + pts[pts.length - 1][0]*step;
   }
-  const Z = wykEntryZones(W);
+  const Z = wykEntryZones(W), rgb = dist ? '239,83,80' : '46,160,67';
   if (!W.broken) {
     const band = (lo, hi, from, to, solid) => {
-      const z = chart.addBaselineSeries({baseValue:{type:'price', price:lo}, topLineColor:solid ? 'rgba(46,160,67,.9)' : 'rgba(46,160,67,.6)', topFillColor1:solid ? 'rgba(46,160,67,.28)' : 'rgba(46,160,67,.12)',
-        topFillColor2:solid ? 'rgba(46,160,67,.28)' : 'rgba(46,160,67,.12)', bottomLineColor:'rgba(0,0,0,0)', bottomFillColor1:'rgba(0,0,0,0)', bottomFillColor2:'rgba(0,0,0,0)',
+      const z = chart.addBaselineSeries({baseValue:{type:'price', price:lo}, topLineColor:`rgba(${rgb},${solid ? .9 : .6})`, topFillColor1:`rgba(${rgb},${solid ? .28 : .12})`,
+        topFillColor2:`rgba(${rgb},${solid ? .28 : .12})`, bottomLineColor:'rgba(0,0,0,0)', bottomFillColor1:'rgba(0,0,0,0)', bottomFillColor2:'rgba(0,0,0,0)',
         lineWidth:1, lineStyle:solid ? 0 : 2, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
-      const step = TFSEC[st.tf] || 86400, lastT = tt(W.last), pts = D.candles.map(tt).filter(t => t >= from).map(t => ({time:t, value:hi}));
+      const lastT = tt(W.last), pts = D.candles.map(tt).filter(t => t >= from).map(t => ({time:t, value:hi}));
       for (let t = lastT + step; t <= to; t += step) pts.push({time:t, value:hi});
       if (pts.length < 2) pts.push({time:lastT + step, value:hi});
       z.setData(pts); wykZones.push(z);
     };
-    const end = W.endT || tt(W.last) + 10*(TFSEC[st.tf] || 86400);
-    if (Z.c.show) band(Z.c.lo, Z.c.hi, tt(W.spring || D.candles[D.candles.length - Math.min(W.N, 20)]), end, Z.c.solid);
-    if (Z.d.show) band(Z.d.lo, Z.d.hi, tt(W.sos || W.last), end, Z.d.solid);
+    const end = W.endT || tt(W.last) + 10*step;
+    if (Z.c.show) band(Z.c.lo, Z.c.hi, tt(W.early || D.candles[D.candles.length - Math.min(W.N, 20)]), end, Z.c.solid);
+    if (Z.d.show) band(Z.d.lo, Z.d.hi, tt(W.brk || W.last), end, Z.d.solid);
   }
   const pc = v => pct(chgOf(v, W.price), 1);
-  const ev = [`Clímax de venda (SC) em ${fmtWhen(W.sc.time)}, fundo ${px(W.sc.low)}`];
-  ev.push(W.spring ? `Spring em ${fmtWhen(W.spring.time)}: pavio até ${px(W.spring.low)} e fechamento de volta dentro da faixa` : 'Spring: ainda não houve');
-  ev.push(W.test ? `Teste com volume baixo em ${fmtWhen(W.test.time)}` : 'Teste com volume baixo: ainda não houve');
-  ev.push(W.sos ? `Rompimento com volume em ${fmtWhen(W.sos.time)}` : 'Rompimento da resistência com volume: ainda não houve');
-  $('wyk').innerHTML = `<h3>Simulação Wyckoff · ${esc(st.sym)} · ${st.tf}</h3>` +
+  const kind = (dist ? 'Distribuição' : 'Acumulação') + (W.auto ? ' (detectada: ' + W.why + ')' : ' (escolhida por você)');
+  $('wyk').innerHTML = `<h3>Simulação Wyckoff · ${esc(st.sym)} · ${st.tf} · ${dist ? 'distribuição' : 'acumulação'}</h3>` +
+    `<div class="dim">${esc(kind)}</div>` +
     `<div class="${W.broken ? 'err' : ''}"><b>${esc(W.phase)}</b></div>` +
     `<div class="kpis">${kpi('Suporte', px(W.S), pc(W.S))}${kpi('Resistência', px(W.R), pc(W.R))}${kpi('Altura da faixa', br((W.H/W.S*100).toFixed(1)) + '%')}` +
-    `${W.broken ? '' : kpi('Alvo do cenário', px(W.T1), pc(W.T1) + ' do preço atual', 'pos')}${kpi('Invalidação', px(W.inv), 'fechar abaixo · ' + pc(W.inv), 'neg')}</div>` +
-    `<ul>${ev.map(e => `<li>${e}</li>`).join('')}</ul>` + (W.broken ? '' : zonesHTML(W, Z)) +
-    `<div class="note">Faixa dos últimos ${W.N} candles. Linha amarela tracejada: o caminho se o Wyckoff se confirmar (teste, rompimento, volta para testar a resistência e alvo). Faixas verdes: zonas de entrada; cheia quando a fase já aconteceu, clara e tracejada quando ainda é prevista. É um cenário, não uma previsão: a faixa automática pode pegar o trecho errado, o tempo da linha é só ilustrativo e o alvo pela altura da faixa é a regra clássica, mas o mercado pode parar antes ou ir além. Ajuste o número de candles para encaixar a faixa que você enxerga.</div>`;
+    `${W.broken ? '' : kpi('Alvo do cenário', px(W.T1), pc(W.T1) + ' do preço atual', 'pos')}${kpi('Invalidação', px(W.inv), (dist ? 'fechar acima · ' : 'fechar abaixo · ') + pc(W.inv), 'neg')}</div>` +
+    `<ul>${W.ev.map(e => `<li>${e}</li>`).join('')}</ul>` + (W.broken ? '' : zonesHTML(W, Z)) +
+    `<div class="note">Faixa dos últimos ${W.N} candles. Linha amarela tracejada: o caminho se o Wyckoff se confirmar (${dist ? 'perda do suporte, repique fraco e queda até o alvo' : 'teste, rompimento, volta para testar a resistência e alvo'}). Faixas ${dist ? 'vermelhas: zonas de venda' : 'verdes: zonas de entrada'}; cheia quando a fase já aconteceu, clara e tracejada quando ainda é prevista. É um cenário, não uma previsão: a faixa automática pode pegar o trecho errado, o tempo da linha é só ilustrativo e o alvo pela altura da faixa é a regra clássica, mas o mercado pode parar antes ou ir além. Ajuste o número de candles e o tipo para encaixar a faixa que você enxerga.</div>`;
 }
 $('wykN').addEventListener('change', () => { const v = Math.round(num($('wykN').value) || 60); st.wykN = Math.max(20, Math.min(400, v)); $('wykN').value = st.wykN; save(); drawModels(); });
 $('wykN').value = st.wykN || 60;
+$('wykMode').value = st.wykMode || 'auto';
+$('wykMode').addEventListener('change', () => { st.wykMode = $('wykMode').value; save(); drawModels(); });
 
 /* ---------- indicadores configuráveis ---------- */
 const PAL = ['#f0b90b','#58a6ff','#d2a8ff','#ff7b72','#3fb950','#f778ba','#79c0ff','#ffa657'];
@@ -1030,30 +1101,32 @@ const IND = {
   sma:{name:'SMA', long:'Média móvel simples', std:'padrão 20, 50, 100 e 200', params:[{k:'p', l:'Período', d:20, min:1, max:500}], color:true},
   bb:{name:'Bollinger', long:'Bandas de Bollinger', std:'padrão 20 e 2 desvios', params:[{k:'p', l:'Período', d:20, min:2, max:300}, {k:'m', l:'Desvios', d:2, min:0.5, max:5, step:0.1}], color:true},
   vwap:{name:'VWAP', long:'Preço médio ponderado pelo volume', std:'reinicia a cada dia, semana ou mês', params:[{k:'r', l:'Reinicia', d:'auto', opts:[['auto','Automático pelo tempo gráfico'],['d','Todo dia'],['w','Toda semana'],['m','Todo mês'],['n','Nunca']]}], color:true},
-  vol:{name:'Volume', long:'Volume de cada candle', std:'barras no pé do gráfico', params:[], color:false},
+  vol:{name:'Volume', long:'Volume de cada candle, com média', std:'média de 20, zero desliga', params:[{k:'ma', l:'Média do volume', d:20, min:0, max:500}], colors:[['c','Cor da média'],['cu','Barras de alta'],['cd','Barras de baixa']]},
   rsi:{name:'RSI', long:'Índice de força relativa', std:'padrão 14, níveis 70 e 30', pane:true, params:[{k:'p', l:'Período', d:14, min:2, max:100}, {k:'hi', l:'Sobrecompra', d:70, min:50, max:95, hide:true}, {k:'lo', l:'Sobrevenda', d:30, min:5, max:50, hide:true}], color:true},
   macd:{name:'MACD', long:'Convergência e divergência de médias', std:'padrão 12, 26 e 9', pane:true, params:[{k:'f', l:'Rápida', d:12, min:1, max:200}, {k:'s', l:'Lenta', d:26, min:2, max:400}, {k:'g', l:'Sinal', d:9, min:1, max:100}], color:true},
   stoch:{name:'Estocástico', long:'Oscilador estocástico', std:'padrão 14, 3 e 3', pane:true, params:[{k:'k', l:'%K', d:14, min:2, max:100}, {k:'ks', l:'Suavização', d:3, min:1, max:20}, {k:'d', l:'%D', d:3, min:1, max:20}], color:true},
   atr:{name:'ATR', long:'Amplitude média (volatilidade)', std:'padrão 14', pane:true, params:[{k:'p', l:'Período', d:14, min:1, max:200}], color:true}
 };
 const IND_NEXT = {ema:[9,21,50,200,20,100], sma:[20,50,100,200,30]};
-const indLabel = x => { const d = IND[x.t]; if (!d) return x.t; const v = d.params.filter(p => !p.opts && !p.hide).map(p => br(x.p[p.k])); return d.name + (v.length ? ' ' + v.join(' ') : ''); };
+const indLabel = x => { const d = IND[x.t]; if (!d) return x.t; if (x.t === 'vol') return x.p.ma ? 'Volume MA ' + x.p.ma : 'Volume'; const v = d.params.filter(p => !p.opts && !p.hide).map(p => br(x.p[p.k])); return d.name + (v.length ? ' ' + v.join(' ') : ''); };
 let indSeq = 0;
 const newInd = (t, extra) => {
   const d = IND[t], p = {}; d.params.forEach(q => p[q.k] = q.d);
   if (IND_NEXT[t]) { const used = (st.inds || []).filter(x => x.t === t).map(x => x.p.p); const n = IND_NEXT[t].find(v => !used.includes(v)); if (n) p.p = n; }
   const usedC = (st.inds || []).map(x => x.c), c = PAL.find(v => !usedC.includes(v)) || PAL[0];
-  return {id:'i' + Date.now().toString(36) + (indSeq++), t, p, c:t === 'rsi' ? '#d2a8ff' : c, ...(extra || {})};
+  return {id:'i' + Date.now().toString(36) + (indSeq++), t, p, c:t === 'rsi' ? '#d2a8ff' : t === 'vol' ? '#58a6ff' : c, ...(t === 'vol' ? {cu:'#26a69a', cd:'#ef5350'} : {}), ...(extra || {})};
 };
 function defaultInds() {
   const on = st.emaOn || {9:true, 21:true, 50:true};
-  const list = [{id:'vol', t:'vol', p:{}, c:''}];
+  const list = [{id:'vol', t:'vol', p:{ma:20}, c:'#58a6ff', cu:'#26a69a', cd:'#ef5350'}];
   EMAS.forEach(e => { if (on[e.p]) list.push({id:'ema' + e.p, t:'ema', p:{p:e.p}, c:e.c}); });
   list.push({id:'rsi14', t:'rsi', p:{p:14, hi:70, lo:30}, c:'#d2a8ff'});
   return list;
 }
 if (!Array.isArray(st.inds)) st.inds = defaultInds();
 st.inds = st.inds.filter(x => x && IND[x.t]);
+st.inds.forEach(x => { x.p = x.p || {}; IND[x.t].params.forEach(q => { if (x.p[q.k] == null) x.p[q.k] = q.d; }); if (x.t === 'vol') { if (!x.c) x.c = '#58a6ff'; x.cu = x.cu || '#26a69a'; x.cd = x.cd || '#ef5350'; } });
+const hexA = (h, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); if (!m) return h; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 
 function sma(v, p) { const out = []; let s = 0, n = 0; v.forEach((x, i) => { if (x == null) { out.push(null); s = 0; n = 0; return; } s += x; n++; if (n > p) { s -= v[i - p]; n = p; } out.push(n === p ? s/p : null); }); return out; }
 function emaN(v, p) { const out = []; const k = 2/(p+1); let e = null, buf = [];
@@ -1074,7 +1147,7 @@ function buildInds() {
   panes = [];
   st.inds.forEach(x => {
     const d = IND[x.t], o = {s:[], x};
-    if (x.t === 'vol') { IS[x.id] = o; return; }
+    if (x.t === 'vol') { if (x.p.ma) o.s.push(chart.addLineSeries({...lineOpt(x.c), priceScaleId:''})); IS[x.id] = o; return; }
     if (d.pane) {
       o.el = document.createElement('div'); o.el.className = 'pane';
       o.el.innerHTML = `<span class="plabel" style="color:${esc(x.c)}">${esc(indLabel(x))}</span><div class="pch"></div>`;
@@ -1103,10 +1176,12 @@ function buildInds() {
 function drawInds(k, t) {
   buildInds();
   const c = k.map(x => x.close), ser = a => k.map((x, i) => a[i] == null ? {time:t(x)} : {time:t(x), value:a[i]});
-  vs.setData(st.inds.some(x => x.t === 'vol') ? k.map(x => ({time:t(x), value:x.vol || 0, color:x.close >= x.open ? 'rgba(38,166,154,.45)' : 'rgba(239,83,80,.45)'})) : []);
+  const vi = st.inds.find(x => x.t === 'vol');
+  vs.setData(vi ? k.map(x => ({time:t(x), value:x.vol || 0, color:hexA(x.close >= x.open ? vi.cu : vi.cd, .45)})) : []);
   st.inds.forEach(x => {
     const o = IS[x.id]; if (!o || !o.s.length) return; const p = x.p;
-    if (x.t === 'ema') o.s[0].setData(ser(ema(c, p.p)));
+    if (x.t === 'vol') o.s[0].setData(ser(sma(k.map(x2 => x2.vol || 0), p.ma)));
+    else if (x.t === 'ema') o.s[0].setData(ser(ema(c, p.p)));
     else if (x.t === 'sma') o.s[0].setData(ser(sma(c, p.p)));
     else if (x.t === 'bb') { const m = sma(c, p.p), sd = stdev(c, p.p, m); o.s[0].setData(ser(m.map((v, i) => v == null ? null : v + p.m*sd[i]))); o.s[1].setData(ser(m)); o.s[2].setData(ser(m.map((v, i) => v == null ? null : v - p.m*sd[i]))); }
     else if (x.t === 'vwap') o.s[0].setData(ser(vwapCalc(k, p.r)));
@@ -1132,7 +1207,7 @@ function drawIndPop() {
   const cfgRow = x => { const d = IND[x.t];
     const fields = d.params.map(q => q.opts ? `<label>${q.l} <select data-ind-p="${q.k}">${q.opts.map(([v, l]) => `<option value="${v}"${x.p[q.k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`
       : `<label>${q.l} <input type="number" data-ind-p="${q.k}" value="${x.p[q.k]}" min="${q.min}" max="${q.max}" step="${q.step || 1}"></label>`).join('');
-    return `<div class="icfg" data-for="${x.id}">${fields}${d.color ? `<label>Cor <input type="color" data-ind-c value="${esc(x.c)}"></label>` : ''}${d.params.length ? `<button data-ind-def="${x.id}">Padrão de mercado</button>` : ''}</div>`; };
+    return `<div class="icfg" data-for="${x.id}">${fields}${(d.colors || (d.color ? [['c','Cor']] : [])).map(([ck, cl]) => `<label>${cl} <input type="color" data-ind-c="${ck}" value="${esc(x[ck] || '#888888')}"></label>`).join('')}${d.params.length ? `<button data-ind-def="${x.id}">Padrão de mercado</button>` : ''}</div>`; };
   $('indPop').innerHTML = `<div class="popHead"><b>Indicadores</b><button data-close>Fechar</button></div>` +
     `<h4>No gráfico</h4>` + (st.inds.length ? `<ul class="plist">${st.inds.map(x => `<li><div class="prow"><span><i class="sw" style="background:${x.c ? esc(x.c) : 'var(--muted)'}"></i><b>${esc(indLabel(x))}</b> <span class="dim">${esc(IND[x.t].long)}</span></span><span><button data-ind-cfg="${x.id}" class="${POP.cfg === x.id ? 'on' : ''}">Configurar</button><button data-ind-rm="${x.id}">Remover</button></span></div>${POP.cfg === x.id ? cfgRow(x) : ''}</li>`).join('')}</ul>` : '<div class="dim">Nenhum indicador. Adicione abaixo.</div>') +
     `<h4>Adicionar</h4><ul class="plist">${Object.keys(IND).map(t => `<li><button class="padd" data-ind-add="${t}"><b>${IND[t].name}</b> <span class="dim">${IND[t].long} · ${IND[t].std}</span></button></li>`).join('')}</ul>` +
@@ -1151,7 +1226,7 @@ function onIndClick(e) {
 }
 function onIndInput(e) {
   const box = e.target.closest('.icfg'); if (!box) return; const x = st.inds.find(y => y.id === box.dataset.for); if (!x) return;
-  if (e.target.hasAttribute('data-ind-c')) x.c = e.target.value;
+  if (e.target.hasAttribute('data-ind-c')) x[e.target.dataset.indC || 'c'] = e.target.value;
   else { const q = IND[x.t].params.find(z => z.k === e.target.dataset.indP); if (!q) return;
     if (q.opts) x.p[q.k] = e.target.value; else { let v = num(e.target.value); if (v == null) v = q.d; v = Math.max(q.min, Math.min(q.max, v)); x.p[q.k] = q.step ? Math.round(v*10)/10 : Math.round(v); } }
   indChanged();
@@ -1159,7 +1234,7 @@ function onIndInput(e) {
 
 /* ---------- modelos de simulação ---------- */
 const MODELS = [
-  {k:'wyk', name:'Wyckoff (acumulação)', desc:'Faixa, clímax de venda, spring, teste, rompimento, zonas de entrada e alvo. Ajuste os candles da faixa na barra do gráfico.'},
+  {k:'wyk', name:'Wyckoff (acumulação e distribuição)', desc:'Acumulação: SC, spring, teste, SOS, LPS e zonas de compra. Distribuição: BC, AR, ST, UTAD, SOW, LPSY e zonas de venda. Detecta o tipo sozinho, ou você escolhe na barra do gráfico, junto com os candles da faixa.'},
   {k:'ms', name:'Estrutura de mercado', desc:'Topos e fundos (HH, HL, LH, LL), rompimento de estrutura (BOS) e mudança de caráter (CHoCH), que marca a virada.'},
   {k:'dv', name:'Divergência de RSI', desc:'Preço faz fundo mais baixo e o RSI faz fundo mais alto (alta), ou o contrário nos topos (baixa).'},
   {k:'av', name:'VWAP ancorado', desc:'Preço médio pago por quem entrou desde um ponto, como a estreia ou o fundo. Linha laranja com faixas de um desvio.'},

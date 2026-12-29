@@ -6,7 +6,7 @@
 <title>Painel de trading</title>
 <meta name="theme-color" content="#0d1117">
 <meta http-equiv="Cache-Control" content="no-cache">
-<link rel="stylesheet" href="style.css?v=20261229e">
+<link rel="stylesheet" href="style.css?v=20261229f">
 </head>
 <body>
 <header>
@@ -44,7 +44,7 @@
         <div class="seg" id="tfs"></div>
         <div class="popWrap"><button id="indBtn" aria-haspopup="true">Indicadores</button><div id="indPop" class="pop" hidden></div></div>
         <div class="popWrap"><button id="mdlBtn" aria-haspopup="true">Modelos</button><div id="mdlPop" class="pop" hidden></div></div>
-        <label id="wykNBox" hidden class="dim">Faixa: <input id="wykN" type="number" min="20" max="400" step="5" value="60" aria-label="Candles na faixa"> candles</label>
+        <label id="wykNBox" hidden class="dim"><select id="wykMode" aria-label="Tipo de Wyckoff"><option value="auto">Wyckoff automático</option><option value="acc">Acumulação</option><option value="dist">Distribuição</option></select> Faixa: <input id="wykN" type="number" min="20" max="400" step="5" value="60" aria-label="Candles na faixa"> candles</label>
       </div>
       <div id="indChips" class="ichips"></div>
       <div id="chartWrap"><div id="legend"></div><div id="chart"></div><div id="osc"></div></div>
@@ -122,6 +122,6 @@
 </div>
 
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
-<script src="app.js?v=20261229e"></script>
+<script src="app.js?v=20261229f"></script>
 </body>
 </html>
