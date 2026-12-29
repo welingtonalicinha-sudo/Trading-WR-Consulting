@@ -849,9 +849,10 @@ document.addEventListener('pointerdown', e => { if (PK.open && !e.target.closest
 let FAVS = [];
 try { FAVS = JSON.parse(localStorage.getItem('favs') || '[]').filter(x => typeof x === 'string'); } catch (e) {}
 const FS = {};
-const starBtn = b => { const on = FAVS.includes(b); return `<button class="star${on ? ' on' : ''}" data-fav="${esc(b)}" aria-label="${on ? 'Tirar' : 'Adicionar'} ${esc(b)} ${on ? 'dos' : 'aos'} favoritos" title="Favoritos">${on ? '★' : '☆'}</button>`; };
+const starSvg = on => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.85 5.9 6.45.85-4.72 4.5 1.2 6.4L12 17.35l-5.78 3.1 1.2-6.4-4.72-4.5 6.45-.85z" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>`;
+const starBtn = b => { const on = FAVS.includes(b); return `<button class="star${on ? ' is-fav' : ''}" data-fav="${esc(b)}" aria-label="${on ? 'Tirar' : 'Adicionar'} ${esc(b)} ${on ? 'dos' : 'aos'} favoritos" title="Favoritos">${starSvg(on)}</button>`; };
 const saveFavs = () => { try { localStorage.setItem('favs', JSON.stringify(FAVS)); } catch (e) {} };
-function favBtn() { const on = FAVS.includes(st.sym); $('favBtn').textContent = on ? '★' : '☆'; $('favBtn').classList.toggle('on', on);
+function favBtn() { const on = FAVS.includes(st.sym); $('favBtn').innerHTML = starSvg(on); $('favBtn').classList.toggle('is-fav', on);
   $('favBtn').setAttribute('aria-label', on ? 'Tirar dos favoritos' : 'Adicionar aos favoritos'); }
 function toggleFav(s, force) {
   s = String(s).toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!s) return;
