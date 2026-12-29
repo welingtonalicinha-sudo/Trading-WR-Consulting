@@ -1567,7 +1567,7 @@ const GP_CHAIN = {'ethereum':'1','binance-smart-chain':'56','polygon-pos':'137',
 const CHAIN_NAME = {'ethereum':'Ethereum','binance-smart-chain':'BNB Chain','polygon-pos':'Polygon','arbitrum-one':'Arbitrum','base':'Base','optimistic-ethereum':'Optimism','avalanche':'Avalanche','fantom':'Fantom','linea':'Linea','zksync':'zkSync','scroll':'Scroll','mantle':'Mantle','blast':'Blast','sonic':'Sonic','berachain':'Berachain','solana':'Solana'};
 const BURN = /^0x0{30,}(dead)?$|^0x0{24}dead|dead$/i;
 async function loadEval(force) {
-  const b = st.sym, key = 'ev2-' + b;
+  const b = st.sym, key = 'ev3-' + b;
   try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (!force && c && Date.now() - c.at < 30*60e3) { D.eval = c; render(); return; } } catch (e) {}
   if (D.eval && D.eval.loading && D.eval.sym === b) return;
   D.eval = {loading:true, sym:b}; render();
@@ -1583,6 +1583,7 @@ async function loadEval(force) {
       circ:num(md.circulating_supply), total:num(md.total_supply), max:num(md.max_supply), vol:num(md.total_volume && md.total_volume.usd), genesis:coin.genesis_date || null,
       ath:num(md.ath && md.ath.usd), athDate:md.ath_date && md.ath_date.usd || null, athChg:num(md.ath_change_percentage && md.ath_change_percentage.usd), cats:(coin.categories || []).filter(Boolean).slice(0, 3)});
     const plats = Object.entries(coin.platforms || {}).filter(([k, v]) => k && v);
+    out.plats = plats.slice(0, 12).map(([k, v]) => ({chain:k, addr:v}));
     const pick = plats.find(([k]) => GP_CHAIN[k]) || plats[0];
     if (pick) { out.chain = pick[0]; out.addr = pick[1]; }
     out.native = !plats.length;
@@ -1595,21 +1596,29 @@ async function loadEval(force) {
       getJSON(`https://api.coingecko.com/api/v3/coins/${id}/market_chart?vs_currency=usd&days=max&interval=daily`).then(c => { const p = c.prices || []; if (p.length) out.first = p[0][0]; }).catch(e => { out.errs.age = e.message; })
     ]);
   } catch (e) { out.errs.cg = e.kind === 'missing' ? 'O CoinGecko não encontrou ' + b + '.' : 'O CoinGecko não respondeu (' + e.message + '). Ele limita consultas sem chave; tente de novo em 1 minuto.'; }
+  /* DexScreener com todos os contratos do token; usa a rede com mais liquidez */
+  if (out.plats && out.plats.length) {
+    try {
+      const addrs = out.plats.map(x => x.addr).slice(0, 12), d = await getJSON(`https://api.dexscreener.com/latest/dex/tokens/${addrs.map(encodeURIComponent).join(',')}`);
+      const all = (d.pairs || []).filter(p => p && p.liquidity && p.baseToken), low = x => String(x || '').toLowerCase();
+      const byAddr = out.plats.map(x => { const ps = all.filter(p => low(p.baseToken.address) === low(x.addr)); return {...x, ps, liq:sum(ps.map(p => num(p.liquidity.usd)))}; });
+      out.platLiq = byAddr.map(x => ({chain:x.chain, liq:x.liq, n:x.ps.length}));
+      const best = byAddr.filter(x => x.ps.length).sort((x, y) => y.liq - x.liq)[0];
+      if (best) { out.chain = best.chain; out.addr = best.addr; out.chainWhy = byAddr.filter(x => x.ps.length).length > 1 ? 'a rede com mais liquidez nas DEX' : 'a única rede com pools nas DEX'; }
+      const ps = best ? best.ps : [];
+      out.dex = {n:ps.length, liq:sum(ps.map(p => num(p.liquidity.usd))), vol:sum(ps.map(p => num(p.volume && p.volume.h24))),
+        buys:sum(ps.map(p => p.txns && p.txns.h24 && p.txns.h24.buys)), sells:sum(ps.map(p => p.txns && p.txns.h24 && p.txns.h24.sells)), created:Math.min(...ps.map(p => p.pairCreatedAt || Infinity)),
+        pools:ps.slice().sort((x, y) => num(y.liquidity.usd) - num(x.liquidity.usd)).slice(0, 6).map(p => ({addr:p.pairAddress || '', dex:p.dexId, chain:p.chainId, quote:p.quoteToken && p.quoteToken.symbol, liq:num(p.liquidity.usd), vol:num(p.volume && p.volume.h24),
+          buys:num(p.txns && p.txns.h24 && p.txns.h24.buys), sells:num(p.txns && p.txns.h24 && p.txns.h24.sells), created:p.pairCreatedAt || null, labels:p.labels || []}))};
+      out.dexOk = true;
+    } catch (e) { out.errs.dex = e.message; }
+  }
   if (out.addr && GP_CHAIN[out.chain]) {
     const c = GP_CHAIN[out.chain], a = c === 'solana' ? out.addr : out.addr.toLowerCase();
     const url = c === 'solana' ? `https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=${encodeURIComponent(a)}` : `https://api.gopluslabs.io/api/v1/token_security/${c}?contract_addresses=${encodeURIComponent(a)}`;
     try { const g = await getJSON(url, 15000); const r = g.result && (g.result[a] || g.result[out.addr] || Object.values(g.result)[0]); if (r) { out.gp = slimGP(r, c === 'solana'); out.gpOk = true; } else out.errs.gp = 'respondeu, mas sem dados para este contrato'; }
     catch (e) { out.errs.gp = e.message; }
-  }
-  if (out.addr) {
-    try { const d = await getJSON(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(out.addr)}`);
-      const ps = (d.pairs || []).filter(p => p && p.liquidity); out.dex = {n:ps.length, liq:sum(ps.map(p => num(p.liquidity.usd))), vol:sum(ps.map(p => num(p.volume && p.volume.h24))),
-        buys:sum(ps.map(p => p.txns && p.txns.h24 && p.txns.h24.buys)), sells:sum(ps.map(p => p.txns && p.txns.h24 && p.txns.h24.sells)), created:Math.min(...ps.map(p => p.pairCreatedAt || Infinity)),
-        pools:ps.sort((x, y) => num(y.liquidity.usd) - num(x.liquidity.usd)).slice(0, 6).map(p => ({addr:p.pairAddress || '', dex:p.dexId, chain:p.chainId, quote:p.quoteToken && p.quoteToken.symbol, liq:num(p.liquidity.usd), vol:num(p.volume && p.volume.h24),
-          buys:num(p.txns && p.txns.h24 && p.txns.h24.buys), sells:num(p.txns && p.txns.h24 && p.txns.h24.sells), created:p.pairCreatedAt || null, labels:p.labels || []}))};
-      out.dexOk = true; }
-    catch (e) { out.errs.dex = e.message; }
-  }
+  } else if (out.addr) out.errs.gp = 'o GoPlus não cobre a rede ' + (CHAIN_NAME[out.chain] || out.chain);
   try { localStorage.setItem(key, JSON.stringify(out)); } catch (e) {}
   if (b === st.sym) { D.eval = out; render(); }
 }
@@ -1704,7 +1713,8 @@ function drawEval(T) {
   const mk = E.markets && E.markets.length ? `<h3>Onde negocia (CoinGecko)</h3><div class="tbl"><table><thead><tr><th class="name">Corretora</th><th>Par</th><th>Volume 24h</th><th>Spread</th><th>+2%</th><th>−2%</th></tr></thead><tbody>${E.markets.map(m => `<tr><td class="name">${esc(m.ex || '')}</td><td>${esc(m.pair)}</td><td>${usd(m.vol)}</td><td>${m.spread != null ? br(m.spread.toFixed(2)) + '%' : '—'}</td><td>${usd(m.up)}</td><td>${usd(m.dn)}</td></tr>`).join('')}</tbody></table></div><div class="dim">${E.nMarkets || 0} mercados no total.</div>` : '';
   const errs = Object.entries(E.errs || {}).filter(([k]) => k !== 'gp' || E.addr).map(([k, m]) => ({cg:'CoinGecko', markets:'CoinGecko (mercados)', age:'CoinGecko (histórico)', gp:'GoPlus (contrato e carteiras)', dex:'DexScreener'}[k] + ': ' + m));
   box.innerHTML = `<div class="evHead"><div><b class="${V[Vd.v][1]}" style="font-size:20px">${head}</b> <span class="dim">· ${Vd.c.ok} aprovados, ${Vd.c.att} em atenção, ${Vd.c.bad} reprovados, ${Vd.c.na} sem dado ou não verificados</span></div><button id="evGo">Atualizar</button></div>` +
-    `<div>${esc(why)}</div>` + (E.name ? `<div class="dim">${esc(E.name)}${E.cats && E.cats.length ? ' · ' + esc(E.cats.join(', ')) : ''}${E.chain ? ' · contrato na ' + esc(CHAIN_NAME[E.chain] || E.chain) : ''}${E.at ? ' · dados de ' + new Date(E.at).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : ''}</div>` : '') +
+    `<div>${esc(why)}</div>` + (E.native ? '<div class="warnbox">O CoinGecko não tem contrato para este token: ele é a moeda da própria rede ou o contrato não foi cadastrado. Sem contrato, não dá para ver as maiores carteiras, as pools nem a segurança do contrato.</div>' : '') +
+    (E.platLiq && E.platLiq.length > 1 ? `<div class="dim">Redes do token: ${E.platLiq.map(x => esc(CHAIN_NAME[x.chain] || x.chain) + ' ' + (x.n ? usd(x.liq) : 'sem pool')).join(' · ')}</div>` : '') + (E.name ? `<div class="dim">${esc(E.name)}${E.cats && E.cats.length ? ' · ' + esc(E.cats.join(', ')) : ''}${E.chain ? ' · contrato usado: ' + esc(CHAIN_NAME[E.chain] || E.chain) + ' ' + esc(E.addr.slice(0, 6) + '…' + E.addr.slice(-4)) + (E.chainWhy ? ' (' + esc(E.chainWhy) + (E.platLiq && E.platLiq.length > 1 ? ', de ' + E.platLiq.length + ' redes' : '') + ')' : '') : ''}${E.at ? ' · dados de ' + new Date(E.at).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : ''}</div>` : '') +
     [1, 2, 3, 4, 5].map(n => `<h3>${n}. ${blk[n]}</h3><div class="tbl"><table class="evt"><thead><tr><th class="name">Item</th><th>Valor</th><th>Veredito</th><th>Referência</th><th>Fonte</th></tr></thead><tbody>${rows(n)}</tbody></table></div>`).join('') +
     `<div class="dim" style="margin-top:6px">Fontes lidas pelo seu navegador agora: ${[['CoinGecko', E.mcap != null], ['GoPlus', E.gpOk], ['DexScreener', E.dexOk]].map(([n, ok]) => `${n} <b class="${ok ? 'pos' : 'neg'}">${ok ? 'ok' : 'não respondeu'}</b>`).join(' · ')}</div>` +
     hl + pl + mk + (errs.length ? `<div class="note">Não respondeu agora: ${esc(errs.join(' · '))}.</div>` : '') +
