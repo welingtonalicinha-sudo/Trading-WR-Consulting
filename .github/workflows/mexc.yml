@@ -1,12 +1,13 @@
 name: Dados da MEXC
 # A cada 10 minutos busca dados públicos da MEXC e grava mexc.json no ramo "data".
+# Também grava cmc.json com dados públicos do CoinMarketCap (refeito no máximo a cada hora).
 on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['tools/mexc.mjs', '.github/workflows/mexc.yml']
+    paths: ['tools/mexc.mjs', 'tools/cmc.mjs', '.github/workflows/mexc.yml']
 permissions:
   contents: write
 concurrency:
@@ -22,12 +23,13 @@ jobs:
         with:
           node-version: 20
       - run: node tools/mexc.mjs
+      - run: node tools/cmc.mjs || echo 'CoinMarketCap falhou'
       - name: Publicar no ramo data
         run: |
           cd out
           git init -q -b data
           git config user.name "painel-bot"
           git config user.email "painel-bot@users.noreply.github.com"
-          git add mexc.json
+          git add -A
           git commit -q -m "Dados da MEXC"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
