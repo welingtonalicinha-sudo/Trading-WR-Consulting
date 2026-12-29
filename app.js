@@ -915,7 +915,7 @@ $('tFav').addEventListener('click', e => {
 
 
 /* ---------- simulação Wyckoff (cenário, não previsão) ---------- */
-let wykLines = [], wykPath = null;
+let wykLines = [], wykPath = null, wykZones = [];
 const quant = (a, q) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.max(0, Math.floor(q*(s.length - 1))))] : null; };
 const fmtWhen = t => { const d = new Date(t*1000); return ['1d','1w','1M'].includes(st.tf) ? d.toLocaleDateString('pt-BR') : d.toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}); };
 function wyckoff(k, N) {
@@ -945,11 +945,33 @@ function wyckoff(k, N) {
   else phase = 'Fase B: o preço está construindo a faixa. Ainda não houve spring nem rompimento.';
   return {N, S, R, H, medV, sc, spring, test, sos, inv, T1, price, last, phase, broken};
 }
+/* zonas de entrada: C (agressiva, no spring/teste) e D (mais segura, na volta para testar a resistência rompida) */
+function wykEntryZones(W) {
+  const stopC = W.inv*0.99;
+  let cLo = Math.max(W.S - 0.05*W.H, W.inv*1.005), cHi = W.S + 0.15*W.H;
+  if (cLo >= cHi) cLo = W.S - 0.02*W.H;
+  const dLo = W.R - 0.12*W.H, dHi = W.R + 0.03*W.H, stopD = W.S + 0.5*W.H;
+  const rr = (lo, hi, stop) => { const e = (lo + hi)/2, risk = e - stop, rew = W.T1 - e; return {e, risk, rew, ratio:risk > 0 ? rew/risk : null}; };
+  const inZone = (lo, hi) => W.price >= lo && W.price <= hi;
+  return {
+    c:{lo:cLo, hi:cHi, stop:stopC, ...rr(cLo, cHi, stopC), show:!W.sos && (W.spring || W.price < W.R), solid:!!W.spring, now:inZone(cLo, cHi)},
+    d:{lo:dLo, hi:dHi, stop:stopD, ...rr(dLo, dHi, stopD), show:true, solid:!!W.sos, now:!!W.sos && inZone(dLo, dHi)}
+  };
+}
+function zonesHTML(W, Z) {
+  const r = z => z.ratio != null ? br(z.ratio.toFixed(1)) + ' para 1' : '—';
+  const row = (name, z, when) => `<li><b>${name}:</b> ${px(z.lo)} a ${px(z.hi)} · stop abaixo de ${px(z.stop)} (${pct(chgOf(z.stop, z.e), 1)} da entrada média) · risco/retorno até o alvo ${r(z)}. ${when}${z.now ? ' <b class="pos">O preço está dentro desta zona agora.</b>' : ''}</li>`;
+  const items = [];
+  if (Z.c.show) items.push(row('Entrada agressiva (fase C, no spring e no teste)', Z.c, W.spring ? 'Já houve spring: a entrada vale no teste com volume baixo dentro da faixa verde.' : 'Ainda sem spring: a faixa verde clara mostra onde ele deveria acontecer.'));
+  items.push(row('Entrada mais segura (fase D, volta para testar a resistência)', Z.d, W.sos ? 'Já houve rompimento com volume: a entrada vale na volta do preço até a faixa verde, se o volume cair na volta.' : 'Zona prevista, em verde tracejado: só vale depois de um rompimento da resistência com volume.'));
+  return `<h3 style="margin-top:10px">Zonas de entrada</h3><ul>${items.join('')}</ul>`;
+}
 function wykClear() {
   if (!cs) return;
   wykLines.forEach(l => { try { cs.removePriceLine(l); } catch (e) {} }); wykLines = [];
   try { cs.setMarkers([]); } catch (e) {}
   if (wykPath) { try { chart.removeSeries(wykPath); } catch (e) {} wykPath = null; }
+  wykZones.forEach(z => { try { chart.removeSeries(z); } catch (e) {} }); wykZones = [];
 }
 function drawWyckoff() {
   if (!chart) return;
@@ -977,6 +999,22 @@ function drawWyckoff() {
     pts.push([pts.length*n + 2*n, W.T1]);
     wykPath = chart.addLineSeries({color:'#f0b90b', lineWidth:2, lineStyle:2, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
     wykPath.setData(pts.map(([i, v]) => ({time:tt(W.last) + i*step, value:v})));
+    W.endT = tt(W.last) + pts[pts.length - 1][0]*step;
+  }
+  const Z = wykEntryZones(W);
+  if (!W.broken) {
+    const band = (lo, hi, from, to, solid) => {
+      const z = chart.addBaselineSeries({baseValue:{type:'price', price:lo}, topLineColor:solid ? 'rgba(46,160,67,.9)' : 'rgba(46,160,67,.6)', topFillColor1:solid ? 'rgba(46,160,67,.28)' : 'rgba(46,160,67,.12)',
+        topFillColor2:solid ? 'rgba(46,160,67,.28)' : 'rgba(46,160,67,.12)', bottomLineColor:'rgba(0,0,0,0)', bottomFillColor1:'rgba(0,0,0,0)', bottomFillColor2:'rgba(0,0,0,0)',
+        lineWidth:1, lineStyle:solid ? 0 : 2, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
+      const step = TFSEC[st.tf] || 86400, lastT = tt(W.last), pts = D.candles.map(tt).filter(t => t >= from).map(t => ({time:t, value:hi}));
+      for (let t = lastT + step; t <= to; t += step) pts.push({time:t, value:hi});
+      if (pts.length < 2) pts.push({time:lastT + step, value:hi});
+      z.setData(pts); wykZones.push(z);
+    };
+    const end = W.endT || tt(W.last) + 10*(TFSEC[st.tf] || 86400);
+    if (Z.c.show) band(Z.c.lo, Z.c.hi, tt(W.spring || D.candles[D.candles.length - Math.min(W.N, 20)]), end, Z.c.solid);
+    if (Z.d.show) band(Z.d.lo, Z.d.hi, tt(W.sos || W.last), end, Z.d.solid);
   }
   const pc = v => pct(chgOf(v, W.price), 1);
   const ev = [`Clímax de venda (SC) em ${fmtWhen(W.sc.time)}, fundo ${px(W.sc.low)}`];
@@ -987,8 +1025,8 @@ function drawWyckoff() {
     `<div class="${W.broken ? 'err' : ''}"><b>${esc(W.phase)}</b></div>` +
     `<div class="kpis">${kpi('Suporte', px(W.S), pc(W.S))}${kpi('Resistência', px(W.R), pc(W.R))}${kpi('Altura da faixa', br((W.H/W.S*100).toFixed(1)) + '%')}` +
     `${W.broken ? '' : kpi('Alvo do cenário', px(W.T1), pc(W.T1) + ' do preço atual', 'pos')}${kpi('Invalidação', px(W.inv), 'fechar abaixo · ' + pc(W.inv), 'neg')}</div>` +
-    `<ul>${ev.map(e => `<li>${e}</li>`).join('')}</ul>` +
-    `<div class="note">Faixa dos últimos ${W.N} candles. Linha amarela tracejada: o caminho se o Wyckoff se confirmar (teste, rompimento, volta para testar a resistência e alvo). É um cenário, não uma previsão: a faixa automática pode pegar o trecho errado, o tempo da linha é só ilustrativo e o alvo pela altura da faixa é a regra clássica, mas o mercado pode parar antes ou ir além. Ajuste o número de candles para encaixar a faixa que você enxerga.</div>`;
+    `<ul>${ev.map(e => `<li>${e}</li>`).join('')}</ul>` + (W.broken ? '' : zonesHTML(W, Z)) +
+    `<div class="note">Faixa dos últimos ${W.N} candles. Linha amarela tracejada: o caminho se o Wyckoff se confirmar (teste, rompimento, volta para testar a resistência e alvo). Faixas verdes: zonas de entrada; cheia quando a fase já aconteceu, clara e tracejada quando ainda é prevista. É um cenário, não uma previsão: a faixa automática pode pegar o trecho errado, o tempo da linha é só ilustrativo e o alvo pela altura da faixa é a regra clássica, mas o mercado pode parar antes ou ir além. Ajuste o número de candles para encaixar a faixa que você enxerga.</div>`;
 }
 $('wykBtn').addEventListener('click', () => { st.wyk = !st.wyk; save(); drawWyckoff(); if (st.wyk) chart.timeScale().fitContent(); });
 $('wykN').addEventListener('change', () => { const v = Math.round(num($('wykN').value) || 60); st.wykN = Math.max(20, Math.min(400, v)); $('wykN').value = st.wykN; save(); drawWyckoff(); });
