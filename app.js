@@ -10,7 +10,7 @@ const EMAS = [{p:9,c:'#f0b90b'},{p:21,c:'#58a6ff'},{p:50,c:'#d2a8ff'},{p:200,c:'
 const EXS = ['Binance','OKX','Bybit','Bitget','Gate','MEXC'];
 const st = {sym:'BTC', tf:'1h', ex:'Binance', tab:'resumo', emaOn:{9:true,21:true,50:true,200:false}};
 try { Object.assign(st, JSON.parse(localStorage.getItem('painel3') || '{}')); } catch (e) {}
-const save = () => { try { localStorage.setItem('painel3', JSON.stringify({sym:st.sym, tf:st.tf, ex:st.ex, tab:st.tab, emaOn:st.emaOn})); } catch (e) {} };
+const save = () => { try { localStorage.setItem('painel3', JSON.stringify({sym:st.sym, tf:st.tf, ex:st.ex, tab:st.tab, emaOn:st.emaOn, wyk:st.wyk, wykN:st.wykN})); } catch (e) {} };
 const D = {rows:{}, candles:[], extras:{}, fhist:[], social:null};
 
 const $ = id => document.getElementById(id);
@@ -281,6 +281,7 @@ function drawChart(keep) {
   vs.setData(k.map(x => ({time:t(x), value:x.vol || 0, color:x.close >= x.open ? 'rgba(38,166,154,.45)' : 'rgba(239,83,80,.45)'})));
   EMAS.forEach(e => { const a = ema(c, e.p); emaS[e.p].setData(st.emaOn[e.p] ? k.map((x, i) => a[i] == null ? {time:t(x)} : {time:t(x), value:a[i]}) : []); });
   const r = rsi(c); rs.setData(k.map((x, i) => r[i] == null ? {time:t(x)} : {time:t(x), value:r[i]}));
+  try { drawWyckoff(); } catch (e) {}
   if (!keep) chart.timeScale().fitContent();
   legend();
 }
@@ -904,6 +905,87 @@ $('tFav').addEventListener('click', e => {
   const rm = e.target.closest('button[data-rm]'); if (rm) { toggleFav(rm.dataset.rm, false); return; }
   const tr = e.target.closest('tr[data-sym]'); if (tr) { setTab('resumo'); setSym(tr.dataset.sym); scrollTo({top:0, behavior:'smooth'}); }
 });
+
+
+/* ---------- simulação Wyckoff (cenário, não previsão) ---------- */
+let wykLines = [], wykPath = null;
+const quant = (a, q) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.max(0, Math.floor(q*(s.length - 1))))] : null; };
+const fmtWhen = t => { const d = new Date(t*1000); return ['1d','1w','1M'].includes(st.tf) ? d.toLocaleDateString('pt-BR') : d.toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}); };
+function wyckoff(k, N) {
+  if (k.length < 30) return {err:'Poucos candles neste tempo gráfico para montar a faixa. Tente um tempo menor.'};
+  N = Math.max(20, Math.min(N, k.length - 1));
+  const W = k.slice(-N), base = W.slice(0, -3);
+  const S = quant(base.map(x => x.low), 0.1), R = quant(base.map(x => x.high), 0.9), H = R - S;
+  if (!(H > 0)) return {err:'Não achei uma faixa nesse trecho.'};
+  const medV = quant(W.map(x => x.vol || 0), 0.5) || 0;
+  const firstPart = W.slice(0, Math.max(5, Math.floor(W.length*0.6)));
+  const heavy = firstPart.filter(x => (x.vol || 0) >= 1.5*medV);
+  const sc = (heavy.length ? heavy : firstPart).reduce((a, x) => x.low < a.low ? x : a);
+  const after = t => W.filter(x => x.time > t);
+  const springs = after(sc.time).filter(x => x.low < S && x.close > S);
+  const spring = springs.length ? springs[springs.length - 1] : null;
+  const test = spring ? after(spring.time).find(x => x.low <= S + 0.25*H && x.low > (spring.low) && (x.vol || 0) < medV) : null;
+  const sos = after((spring || sc).time).find(x => x.close > R && (x.vol || 0) >= 1.5*medV) || null;
+  const last = k[k.length - 1], price = last.close;
+  const inv = springs.length ? Math.min(...springs.map(x => x.low)) : Math.min(...W.map(x => x.low));
+  const T1 = R + H;
+  let phase, broken = false;
+  if (price < inv) { broken = true; phase = 'Cenário caiu: o preço fechou abaixo do fundo que sustentava a acumulação.'; }
+  else if (sos && price > R + 0.5*H) phase = 'Fase E: o preço já saiu da faixa e está em tendência de alta.';
+  else if (sos) phase = 'Fase D: houve rompimento da resistência com volume. Falta a volta para testar a resistência (LPS) e seguir.';
+  else if (spring && test) phase = 'Fase C para D: houve spring e teste com volume baixo. Falta o rompimento da resistência com volume.';
+  else if (spring) phase = 'Fase C: houve spring. Falta um teste com volume baixo e depois o rompimento.';
+  else phase = 'Fase B: o preço está construindo a faixa. Ainda não houve spring nem rompimento.';
+  return {N, S, R, H, medV, sc, spring, test, sos, inv, T1, price, last, phase, broken};
+}
+function wykClear() {
+  if (!cs) return;
+  wykLines.forEach(l => { try { cs.removePriceLine(l); } catch (e) {} }); wykLines = [];
+  try { cs.setMarkers([]); } catch (e) {}
+  if (wykPath) { try { chart.removeSeries(wykPath); } catch (e) {} wykPath = null; }
+}
+function drawWyckoff() {
+  if (!chart) return;
+  wykClear();
+  $('wyk').hidden = !st.wyk; $('wykNBox').hidden = !st.wyk; $('wykBtn').classList.toggle('on', !!st.wyk);
+  if (!st.wyk) return;
+  const W = wyckoff(D.candles, st.wykN || 60);
+  if (W.err) { $('wyk').innerHTML = `<h3>Simulação Wyckoff</h3><div class="dim">${esc(W.err)}</div>`; return; }
+  const tt = x => x.time + tz, line = (price, color, title, style = 2) => wykLines.push(cs.createPriceLine({price, color, lineWidth:1, lineStyle:style, axisLabelVisible:true, title}));
+  line(W.R, '#58a6ff', 'Resistência'); line(W.S, '#58a6ff', 'Suporte'); line(W.inv, '#ef5350', 'Invalidação', 1);
+  if (!W.broken) line(W.T1, '#2ea043', 'Alvo');
+  const mk = [{x:W.sc, pos:'belowBar', c:'#ef5350', s:'arrowUp', t:'SC'}];
+  if (W.spring) mk.push({x:W.spring, pos:'belowBar', c:'#f0b90b', s:'arrowUp', t:'Spring'});
+  if (W.test) mk.push({x:W.test, pos:'belowBar', c:'#d2a8ff', s:'circle', t:'Teste'});
+  if (W.sos) mk.push({x:W.sos, pos:'aboveBar', c:'#2ea043', s:'arrowDown', t:'Rompimento'});
+  mk.push({x:D.candles[D.candles.length - W.N], pos:'aboveBar', c:'#8b949e', s:'square', t:'Início da faixa'});
+  cs.setMarkers(mk.sort((a, z) => a.x.time - z.x.time).map(m => ({time:tt(m.x), position:m.pos, color:m.c, shape:m.s, text:m.t})));
+  if (!W.broken) {
+    const step = TFSEC[st.tf] || 86400, n = Math.max(3, Math.round(W.N*0.12));
+    const pts = [[0, W.price]];
+    if (!W.sos && !W.spring) pts.push([n, W.S + 0.05*W.H]);
+    if (!W.sos && W.spring && !W.test) pts.push([n, W.S + 0.3*W.H]);
+    if (!W.sos) pts.push([pts.length*n, W.R + 0.05*W.H]);
+    pts.push([pts.length*n, W.R - 0.1*W.H]);
+    pts.push([pts.length*n + 2*n, W.T1]);
+    wykPath = chart.addLineSeries({color:'#f0b90b', lineWidth:2, lineStyle:2, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
+    wykPath.setData(pts.map(([i, v]) => ({time:tt(W.last) + i*step, value:v})));
+  }
+  const pc = v => pct(chgOf(v, W.price), 1);
+  const ev = [`Clímax de venda (SC) em ${fmtWhen(W.sc.time)}, fundo ${px(W.sc.low)}`];
+  ev.push(W.spring ? `Spring em ${fmtWhen(W.spring.time)}: pavio até ${px(W.spring.low)} e fechamento de volta dentro da faixa` : 'Spring: ainda não houve');
+  ev.push(W.test ? `Teste com volume baixo em ${fmtWhen(W.test.time)}` : 'Teste com volume baixo: ainda não houve');
+  ev.push(W.sos ? `Rompimento com volume em ${fmtWhen(W.sos.time)}` : 'Rompimento da resistência com volume: ainda não houve');
+  $('wyk').innerHTML = `<h3>Simulação Wyckoff · ${esc(st.sym)} · ${st.tf}</h3>` +
+    `<div class="${W.broken ? 'err' : ''}"><b>${esc(W.phase)}</b></div>` +
+    `<div class="kpis">${kpi('Suporte', px(W.S), pc(W.S))}${kpi('Resistência', px(W.R), pc(W.R))}${kpi('Altura da faixa', br((W.H/W.S*100).toFixed(1)) + '%')}` +
+    `${W.broken ? '' : kpi('Alvo do cenário', px(W.T1), pc(W.T1) + ' do preço atual', 'pos')}${kpi('Invalidação', px(W.inv), 'fechar abaixo · ' + pc(W.inv), 'neg')}</div>` +
+    `<ul>${ev.map(e => `<li>${e}</li>`).join('')}</ul>` +
+    `<div class="note">Faixa dos últimos ${W.N} candles. Linha amarela tracejada: o caminho se o Wyckoff se confirmar (teste, rompimento, volta para testar a resistência e alvo). É um cenário, não uma previsão: a faixa automática pode pegar o trecho errado, o tempo da linha é só ilustrativo e o alvo pela altura da faixa é a regra clássica, mas o mercado pode parar antes ou ir além. Ajuste o número de candles para encaixar a faixa que você enxerga.</div>`;
+}
+$('wykBtn').addEventListener('click', () => { st.wyk = !st.wyk; save(); drawWyckoff(); if (st.wyk) chart.timeScale().fitContent(); });
+$('wykN').addEventListener('change', () => { const v = Math.round(num($('wykN').value) || 60); st.wykN = Math.max(20, Math.min(400, v)); $('wykN').value = st.wykN; save(); drawWyckoff(); });
+$('wykN').value = st.wykN || 60;
 
 function loadAll(keep) { loadCandles(keep); loadRows(); loadExtras(); loadFundHist(); }
 
