@@ -6,7 +6,7 @@
 <title>Painel de trading</title>
 <meta name="theme-color" content="#0d1117">
 <meta http-equiv="Cache-Control" content="no-cache">
-<link rel="stylesheet" href="style.css?v=20261229a">
+<link rel="stylesheet" href="style.css?v=20261229b">
 </head>
 <body>
 <header>
@@ -92,6 +92,7 @@
 
       <h2 id="radarSec">Radar de funding (todos os tokens)</h2>
       <div class="rctl">
+        <label>Direção <select id="rDir"><option value="both">positivo e negativo</option><option value="neg">só negativo (vendidos pagam)</option><option value="pos">só positivo (comprados pagam)</option></select></label>
         <label>A partir de <input id="rLim" type="number" step="0.1" min="0" value="1">% por cobrança</label>
         <label>Volume mínimo <select id="rVol"><option value="0">qualquer</option><option value="1000000">US$ 1 mi</option><option value="10000000">US$ 10 mi</option></select></label>
         <button id="rGo">Atualizar</button>
@@ -119,6 +120,6 @@
 </div>
 
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
-<script src="app.js?v=20261229a"></script>
+<script src="app.js?v=20261229b"></script>
 </body>
 </html>

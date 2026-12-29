@@ -469,13 +469,14 @@ const DETAIL = {
     r.hrs = num(d.collectCycle) || 8; r.next = num(d.nextSettleTime) || nextAligned(r.hrs); }
 };
 const eq8 = r => r.f != null && r.hrs ? r.f*8/r.hrs : null;
-const R = {list:[], errs:{}, busy:false};
-try { const s = JSON.parse(localStorage.getItem('radar-cfg') || '{}'); if (s.lim != null) $('rLim').value = s.lim; if (s.vol != null) $('rVol').value = s.vol; } catch (e) {}
+const R = {list:[], view:[], errs:{}, busy:false};
+try { const s = JSON.parse(localStorage.getItem('radar-cfg') || '{}'); if (s.lim != null) $('rLim').value = s.lim; if (s.vol != null) $('rVol').value = s.vol; if (['both','neg','pos'].includes(s.dir)) $('rDir').value = s.dir; } catch (e) {}
 async function loadRadar() {
-  if (R.busy) return; R.busy = true;
+  if (R.busy) { R.again = true; return; } R.busy = true;
   $('rStatus').textContent = 'Buscando os perpétuos de todas as corretoras…';
   const lim = (num($('rLim').value) ?? 1)/100, minVol = num($('rVol').value) || 0;
-  try { localStorage.setItem('radar-cfg', JSON.stringify({lim:$('rLim').value, vol:$('rVol').value})); } catch (e) {}
+  const dir = $('rDir').value;
+  try { localStorage.setItem('radar-cfg', JSON.stringify({lim:$('rLim').value, vol:$('rVol').value, dir})); } catch (e) {}
   const out = [], errs = {};
   await Promise.all(EXS.map(async ex => {
     try {
@@ -486,17 +487,21 @@ async function loadRadar() {
   }));
   out.sort((a, z) => Math.abs(eq8(z)) - Math.abs(eq8(a)));
   R.list = out; R.errs = errs; R.at = new Date(); R.busy = false; drawRadar();
+  if (R.again) { R.again = false; loadRadar(); }
 }
 function countdown(ms) { if (!ms) return '—'; let s = Math.max(0, Math.round((ms - Date.now())/1000)); const h = Math.floor(s/3600); s -= h*3600; const m = Math.floor(s/60); s -= m*60;
   return (h ? h + 'h ' : '') + String(m).padStart(2, '0') + 'm ' + String(s).padStart(2, '0') + 's'; }
 function drawRadar() {
-  const L = R.list, lim = $('rLim').value;
-  $('radar').innerHTML = '<thead><tr><th class="name">Token</th><th>Corretora</th><th>Funding</th><th>Intervalo</th><th>Equiv. 8h</th><th>Próxima cobrança</th><th>Var. 24h</th><th>Volume 24h</th><th>Spread</th></tr></thead><tbody>' +
+  const dir = $('rDir').value, lim = $('rLim').value;
+  const L = R.view = R.list.filter(r => dir === 'pos' ? r.f > 0 : dir === 'neg' ? r.f < 0 : true);
+  if (!R.at) return;
+  $('radar').innerHTML = '<thead><tr><th class="name">Token</th><th>Corretora</th><th>Funding</th><th>Intervalo</th><th>Equiv. 8h</th><th>Próxima cobrança</th><th>Var. 24h</th><th>Volume 24h</th><th>Spread</th><th></th></tr></thead><tbody>' +
     (L.length ? L.map((r, i) => `<tr data-i="${i}"><td class="name"><b>${esc(r.b)}</b></td><td>${r.ex}</td><td class="${cls(r.f)}">${pct(r.f, 3)}</td><td>${r.hrs}h</td><td class="${cls(eq8(r))}">${pct(eq8(r))}</td>` +
-      `<td data-next="${r.next || ''}">${countdown(r.next)}</td><td class="${cls(r.chg)}">${pct(r.chg, 1)}</td><td>${usd(r.vol)}</td><td>${pct(spreadOf(r.bid, r.ask))}</td></tr>`).join('')
-      : `<tr><td class="name dim" colspan="9" style="text-align:left">Nenhum perpétuo com funding a partir de ${esc(lim)}% agora.</td></tr>`) + '</tbody>';
+      `<td data-next="${r.next || ''}">${countdown(r.next)}</td><td class="${cls(r.chg)}">${pct(r.chg, 1)}</td><td>${usd(r.vol)}</td><td>${pct(spreadOf(r.bid, r.ask))}</td><td>${starBtn(r.b)}</td></tr>`).join('')
+      : `<tr><td class="name dim" colspan="10" style="text-align:left">Nenhum perpétuo nesse filtro agora.</td></tr>`) + '</tbody>';
   const e = Object.entries(R.errs);
-  $('rStatus').textContent = `Atualizado às ${R.at.toLocaleTimeString('pt-BR')} · ${L.length} contrato(s) a partir de ${lim}% · atualiza a cada 1 min.` + (e.length ? ' Sem dados de ' + e.map(([k, v]) => k + ' (' + v + ')').join(', ') + '.' : '');
+  const dirTxt = {both:'', neg:' negativo', pos:' positivo'}[$('rDir').value] || '';
+  $('rStatus').textContent = `Atualizado às ${R.at.toLocaleTimeString('pt-BR')} · ${L.length} contrato(s) com funding${dirTxt} a partir de ${lim}% · atualiza a cada 1 min.` + (e.length ? ' Sem dados de ' + e.map(([k, v]) => k + ' (' + v + ')').join(', ') + '.' : '');
 }
 
 /* ---------- desenho das abas ---------- */
@@ -660,10 +665,10 @@ $('sym').addEventListener('change', () => setSym($('sym').value));
 $('sym').addEventListener('keydown', e => { if (e.key === 'Enter') $('sym').blur(); });
 $('notes').addEventListener('input', () => { try { localStorage.setItem('notas-' + st.sym, $('notes').value); } catch (e) {} });
 function loadNotes() { try { $('notes').value = localStorage.getItem('notas-' + st.sym) || ''; } catch (e) {} }
-$('radar').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (!tr) return; const r = R.list[+tr.dataset.i]; if (!r) return;
+$('radar').addEventListener('click', e => { const sb = e.target.closest('button[data-fav]'); if (sb) { toggleFav(sb.dataset.fav); drawRadar(); return; } const tr = e.target.closest('tr[data-i]'); if (!tr) return; const r = R.view[+tr.dataset.i]; if (!r) return;
   st.ex = r.ex; setTab('perp'); setSym(r.b); scrollTo({top:0, behavior:'smooth'}); });
 $('social').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'socRetry') loadSocial(true); else if (b.dataset.sym) setSym(b.dataset.sym); });
-$('rGo').addEventListener('click', loadRadar); $('rLim').addEventListener('change', loadRadar); $('rVol').addEventListener('change', loadRadar);
+$('rGo').addEventListener('click', loadRadar); $('rLim').addEventListener('change', loadRadar); $('rVol').addEventListener('change', loadRadar); $('rDir').addEventListener('change', () => { try { localStorage.setItem('radar-cfg', JSON.stringify({lim:$('rLim').value, vol:$('rVol').value, dir:$('rDir').value})); } catch (e) {} drawRadar(); });
 
 
 /* ---------- ranking do mercado (aba Social) ---------- */
@@ -820,9 +825,9 @@ function drawPicker() {
   if (!$('pkEx').options.length) $('pkEx').innerHTML = EXS.map(e => `<option>${e}</option>`).join('');
   $('pkEx').value = PK.ex;
   const {rows, note} = pickerRows();
-  $('pkList').innerHTML = '<thead><tr><th class="rnk">#</th><th class="name">Token</th><th>Preço</th><th>24h</th><th>Volume</th></tr></thead><tbody>' +
-    (rows.length ? rows.map((r, i) => `<tr data-sym="${esc(r.b)}"><td class="rnk">${i + 1}</td><td class="name"><b>${esc(r.b)}</b></td><td>${px(r.p)}</td><td class="${cls(r.chg)}">${pct(r.chg)}</td><td>${usd(r.vol || null)}</td></tr>`).join('')
-      : `<tr><td colspan="5" class="dim" style="text-align:left">${PK.busy || (PK.mode === 'social' && RK.busy) ? 'Carregando…' : 'Nada encontrado.'}</td></tr>`) + '</tbody>';
+  $('pkList').innerHTML = '<thead><tr><th class="rnk">#</th><th></th><th class="name">Token</th><th>Preço</th><th>24h</th><th>Volume</th></tr></thead><tbody>' +
+    (rows.length ? rows.map((r, i) => `<tr data-sym="${esc(r.b)}"><td class="rnk">${i + 1}</td><td>${starBtn(r.b)}</td><td class="name"><b>${esc(r.b)}</b></td><td>${px(r.p)}</td><td class="${cls(r.chg)}">${pct(r.chg)}</td><td>${usd(r.vol || null)}</td></tr>`).join('')
+      : `<tr><td colspan="6" class="dim" style="text-align:left">${PK.busy || (PK.mode === 'social' && RK.busy) ? 'Carregando…' : 'Nada encontrado.'}</td></tr>`) + '</tbody>';
   $('pkNote').textContent = note + (PK.busy ? ' Carregando o resto das corretoras…' : '');
 }
 function openPicker() { if (PK.open) return; PK.open = true; PK.typed = false; $('picker').hidden = false; $('sym').select(); drawPicker(); loadPicker(); }
@@ -836,7 +841,7 @@ $('pkModes').addEventListener('click', e => { const b = e.target.closest('button
   try { localStorage.setItem('pk-cfg', JSON.stringify({mode:PK.mode, ex:PK.ex})); } catch (x) {} drawPicker(); });
 $('pkEx').addEventListener('change', () => { PK.ex = $('pkEx').value; try { localStorage.setItem('pk-cfg', JSON.stringify({mode:PK.mode, ex:PK.ex})); } catch (x) {} drawPicker(); });
 $('pkList').addEventListener('mousedown', e => e.preventDefault());
-$('pkList').addEventListener('click', e => { const tr = e.target.closest('tr[data-sym]'); if (!tr) return; const s = tr.dataset.sym; closePicker(); $('sym').blur(); setSym(s); });
+$('pkList').addEventListener('click', e => { const sb = e.target.closest('button[data-fav]'); if (sb) { toggleFav(sb.dataset.fav); drawPicker(); return; } const tr = e.target.closest('tr[data-sym]'); if (!tr) return; const s = tr.dataset.sym; closePicker(); $('sym').blur(); setSym(s); });
 document.addEventListener('pointerdown', e => { if (PK.open && !e.target.closest('.pickWrap')) closePicker(); });
 
 
@@ -844,6 +849,7 @@ document.addEventListener('pointerdown', e => { if (PK.open && !e.target.closest
 let FAVS = [];
 try { FAVS = JSON.parse(localStorage.getItem('favs') || '[]').filter(x => typeof x === 'string'); } catch (e) {}
 const FS = {};
+const starBtn = b => { const on = FAVS.includes(b); return `<button class="star${on ? ' on' : ''}" data-fav="${esc(b)}" aria-label="${on ? 'Tirar' : 'Adicionar'} ${esc(b)} ${on ? 'dos' : 'aos'} favoritos" title="Favoritos">${on ? '★' : '☆'}</button>`; };
 const saveFavs = () => { try { localStorage.setItem('favs', JSON.stringify(FAVS)); } catch (e) {} };
 function favBtn() { const on = FAVS.includes(st.sym); $('favBtn').textContent = on ? '★' : '☆'; $('favBtn').classList.toggle('on', on);
   $('favBtn').setAttribute('aria-label', on ? 'Tirar dos favoritos' : 'Adicionar aos favoritos'); }
