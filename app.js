@@ -1567,7 +1567,7 @@ const GP_CHAIN = {'ethereum':'1','binance-smart-chain':'56','polygon-pos':'137',
 const CHAIN_NAME = {'ethereum':'Ethereum','binance-smart-chain':'BNB Chain','polygon-pos':'Polygon','arbitrum-one':'Arbitrum','base':'Base','optimistic-ethereum':'Optimism','avalanche':'Avalanche','fantom':'Fantom','linea':'Linea','zksync':'zkSync','scroll':'Scroll','mantle':'Mantle','blast':'Blast','sonic':'Sonic','berachain':'Berachain','solana':'Solana'};
 const BURN = /^0x0{30,}(dead)?$|^0x0{24}dead|dead$/i;
 async function loadEval(force) {
-  const b = st.sym, key = 'ev3-' + b;
+  const b = st.sym, key = 'ev4-' + b;
   try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (!force && c && Date.now() - c.at < 30*60e3) { D.eval = c; render(); return; } } catch (e) {}
   if (D.eval && D.eval.loading && D.eval.sym === b) return;
   D.eval = {loading:true, sym:b}; render();
@@ -1628,7 +1628,7 @@ function slimGP(r, sol) {
   const lp = (r.lp_holders || []).map(h => ({a:h.address || '', p:num(h.percent), tag:h.tag || '', lock:f(h.is_locked)}));
   const pairs = (r.dex || []).map(d => ({name:d.name || '', pair:d.pair || '', liq:num(d.liquidity)}));
   return {sol, holders, lp, pairs, count:num(r.holder_count), honeypot:f(r.is_honeypot), mint:f(r.is_mintable) || f(r.mintable), proxy:f(r.is_proxy), pause:f(r.transfer_pausable), black:f(r.is_blacklisted),
-    owBal:f(r.owner_change_balance) || f(r.balance_mutable_authority), freeze:f(r.freezable), buyTax:num(r.buy_tax), sellTax:num(r.sell_tax), creator:num(r.creator_percent), owner:num(r.owner_percent)};
+    owBal:f(r.owner_change_balance) || f(r.balance_mutable_authority), freeze:f(r.freezable), buyTax:num(r.buy_tax), sellTax:num(r.sell_tax), creator:num(r.creator_percent), owner:num(r.owner_percent), creatorAddr:String(r.creator_address || ''), ownerAddr:String(r.owner_address || '')};
 }
 const V = {ok:['Aprovado','pos'], att:['Atenção','warnc'], bad:['Reprovado','neg'], na:['Sem dado','dim'], nv:['Não verificado','dim'], info:['Informativo','dim']};
 const lv = (v, good, bad, hiIsBad = true) => v == null ? 'na' : hiIsBad ? (v < good ? 'ok' : v <= bad ? 'att' : 'bad') : (v > good ? 'ok' : v >= bad ? 'att' : 'bad');
@@ -1689,6 +1689,26 @@ function evalItems(T) {
   return items;
 }
 const usdN = v => v == null ? '—' : br(v >= 1e9 ? (v/1e9).toFixed(2) + ' bi' : v >= 1e6 ? (v/1e6).toFixed(2) + ' mi' : v >= 1e3 ? (v/1e3).toFixed(1) + ' mil' : v.toFixed(0));
+const EXPL = {'ethereum':'https://etherscan.io/address/','binance-smart-chain':'https://bscscan.com/address/','polygon-pos':'https://polygonscan.com/address/','arbitrum-one':'https://arbiscan.io/address/','base':'https://basescan.org/address/','optimistic-ethereum':'https://optimistic.etherscan.io/address/','avalanche':'https://snowtrace.io/address/','fantom':'https://ftmscan.com/address/','linea':'https://lineascan.build/address/','zksync':'https://explorer.zksync.io/address/','scroll':'https://scrollscan.com/address/','mantle':'https://mantlescan.xyz/address/','blast':'https://blastscan.io/address/','sonic':'https://sonicscan.org/address/','berachain':'https://berascan.com/address/','solana':'https://solscan.io/account/'};
+const EXPL_NAME = {'ethereum':'Etherscan','binance-smart-chain':'BscScan','polygon-pos':'PolygonScan','arbitrum-one':'Arbiscan','base':'BaseScan','optimistic-ethereum':'Etherscan OP','avalanche':'Snowtrace','fantom':'FTMScan','linea':'LineaScan','zksync':'zkSync Explorer','scroll':'ScrollScan','mantle':'MantleScan','blast':'BlastScan','sonic':'SonicScan','berachain':'BeraScan','solana':'Solscan'};
+function addrLinks(a, chain, small) {
+  const evm = /^0x[0-9a-fA-F]{40}$/.test(a), sol = chain === 'solana' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a); if (!evm && !sol) return '';
+  const out = []; if (EXPL[chain]) out.push(`<a href="${EXPL[chain]}${a}" target="_blank" rel="noopener noreferrer">${small ? 'explorador' : EXPL_NAME[chain]}</a>`);
+  if (evm && !small) out.push(`<a href="https://debank.com/profile/${a}" target="_blank" rel="noopener noreferrer">DeBank</a>`);
+  return out.join(' · ');
+}
+function holderType(h, E) {
+  const a = h.a.toLowerCase(), G = E.gp || {};
+  if (poolSet(E).has(a)) return 'pool de liquidez (DEX)';
+  if (h.tag) return h.tag + (h.lock ? ' (travada)' : '');
+  if (BURN.test(h.a)) return 'queima';
+  if (E.addr && a === E.addr.toLowerCase()) return 'o próprio contrato do token';
+  if (G.creatorAddr && a === G.creatorAddr.toLowerCase()) return 'carteira de quem criou o token';
+  if (G.ownerAddr && a === G.ownerAddr.toLowerCase()) return 'carteira dona do contrato';
+  if (h.lock) return h.c ? 'contrato com tokens travados' : 'carteira travada';
+  if (h.c) return 'contrato sem nome, não identificado (pode ser vesting, tesouraria ou cofre)';
+  return 'carteira comum (pessoa ou equipe)';
+}
 function poolSet(E) {
   const s = new Set(); (E.dex && E.dex.pools || []).forEach(p => p.addr && s.add(p.addr.toLowerCase())); (E.gp && E.gp.pairs || []).forEach(p => p.pair && s.add(p.pair.toLowerCase())); return s;
 }
@@ -1708,8 +1728,8 @@ function drawEval(T) {
   mini.innerHTML = `<div class="evMini"><b class="${V[Vd.v][1]}">${head}</b>: ${esc(why)}${Vd.c.na ? Vd.c.na + ' itens sem dado ou não verificados. ' : ''}<button class="link" data-tab="aval">Ver avaliação completa</button></div>`;
   const blk = ['', 'Tokenomics: quanto vale e quanto ainda vai entrar', 'Liquidez e volume: onde o preço se forma', 'Derivativos: o que os alavancados estão fazendo', 'Contrato e carteiras', 'Idade, histórico e notícias'];
   const rows = n => items.filter(i => i.blk === n).map(i => `<tr><td class="name">${esc(i.name)}</td><td>${esc(i.val)}</td><td><span class="badge ${V[i.v][1]}">${V[i.v][0]}</span></td><td class="dim">${esc(i.ref)}</td><td class="dim">${esc(i.src)}</td></tr>`).join('');
-  const G = E.gp, hl = G && G.holders.length ? `<h3>10 maiores carteiras</h3><div class="tbl"><table><thead><tr><th class="name">Carteira</th><th>% da oferta</th><th>Tipo</th></tr></thead><tbody>${G.holders.slice(0, 10).map(h => `<tr><td class="name mono">${esc(h.a.slice(0, 6) + '…' + h.a.slice(-4))}</td><td>${br(((h.p || 0)*100).toFixed(2))}%</td><td class="dim">${esc(poolSet(E).has(h.a.toLowerCase()) ? 'pool de liquidez (DEX)' : h.tag || (h.lock ? 'travada' : BURN.test(h.a) ? 'queima' : h.c ? 'contrato' : 'carteira'))}</td></tr>`).join('')}</tbody></table></div><div class="note">Pools de liquidez das DEX (cruzadas com o DexScreener e o GoPlus), carteiras com nome (corretoras), travadas e de queima ficam fora da soma dos 10 maiores. Contratos sem nome que não são pool podem ser cofres da equipe.</div>` : '';
-  const pl = E.dex && E.dex.pools && E.dex.pools.length ? `<h3>Pools de liquidez (DexScreener)</h3><div class="tbl"><table><thead><tr><th class="name">Pool</th><th>Endereço</th><th>Liquidez</th><th>Volume 24h</th><th>Compras / vendas 24h</th><th>Idade</th></tr></thead><tbody>${E.dex.pools.map(p => `<tr><td class="name">${esc(p.dex + (p.labels.length ? ' ' + p.labels.join(' ') : '') + ' · ' + st.sym + '/' + (p.quote || '?'))}</td><td class="mono">${esc(p.addr.slice(0, 6) + '…' + p.addr.slice(-4))}</td><td>${usd(p.liq)}</td><td>${usd(p.vol)}</td><td>${p.buys != null ? p.buys.toLocaleString('pt-BR') + ' / ' + (p.sells || 0).toLocaleString('pt-BR') : '—'}</td><td>${p.created ? Math.floor((Date.now() - p.created)/86400e3) + ' dias' : '—'}</td></tr>`).join('')}</tbody></table></div><div class="note">O DexScreener conta transações de compra e venda, não quantas carteiras diferentes compraram ou venderam.</div>` : '';
+  const G = E.gp, hl = G && G.holders.length ? `<h3>10 maiores carteiras</h3><div class="tbl"><table><thead><tr><th class="name">Carteira</th><th>% da oferta</th><th>Tipo</th><th>Ver</th></tr></thead><tbody>${G.holders.slice(0, 10).map(h => `<tr><td class="name mono" title="${esc(h.a)}">${esc(h.a.slice(0, 6) + '…' + h.a.slice(-4))}</td><td>${br(((h.p || 0)*100).toFixed(2))}%</td><td class="dim" style="text-align:left">${esc(holderType(h, E))}</td><td class="nowrap">${addrLinks(h.a, E.chain)}</td></tr>`).join('')}</tbody></table></div><div class="note">Pools de liquidez das DEX (cruzadas com o DexScreener e o GoPlus), carteiras com nome (corretoras), travadas e de queima ficam fora da soma dos 10 maiores. Contratos sem nome entram na soma, porque podem ser cofres, vesting ou tesouraria da equipe; abra o explorador para ver o nome do contrato, quando ele foi publicado.</div>` : '';
+  const pl = E.dex && E.dex.pools && E.dex.pools.length ? `<h3>Pools de liquidez (DexScreener)</h3><div class="tbl"><table><thead><tr><th class="name">Pool</th><th>Endereço</th><th>Liquidez</th><th>Volume 24h</th><th>Compras / vendas 24h</th><th>Idade</th></tr></thead><tbody>${E.dex.pools.map(p => `<tr><td class="name">${esc(p.dex + (p.labels.length ? ' ' + p.labels.join(' ') : '') + ' · ' + st.sym + '/' + (p.quote || '?'))}</td><td class="mono">${esc(p.addr.slice(0, 6) + '…' + p.addr.slice(-4))} ${addrLinks(p.addr, E.chain, true)}</td><td>${usd(p.liq)}</td><td>${usd(p.vol)}</td><td>${p.buys != null ? p.buys.toLocaleString('pt-BR') + ' / ' + (p.sells || 0).toLocaleString('pt-BR') : '—'}</td><td>${p.created ? Math.floor((Date.now() - p.created)/86400e3) + ' dias' : '—'}</td></tr>`).join('')}</tbody></table></div><div class="note">O DexScreener conta transações de compra e venda, não quantas carteiras diferentes compraram ou venderam.</div>` : '';
   const mk = E.markets && E.markets.length ? `<h3>Onde negocia (CoinGecko)</h3><div class="tbl"><table><thead><tr><th class="name">Corretora</th><th>Par</th><th>Volume 24h</th><th>Spread</th><th>+2%</th><th>−2%</th></tr></thead><tbody>${E.markets.map(m => `<tr><td class="name">${esc(m.ex || '')}</td><td>${esc(m.pair)}</td><td>${usd(m.vol)}</td><td>${m.spread != null ? br(m.spread.toFixed(2)) + '%' : '—'}</td><td>${usd(m.up)}</td><td>${usd(m.dn)}</td></tr>`).join('')}</tbody></table></div><div class="dim">${E.nMarkets || 0} mercados no total.</div>` : '';
   const errs = Object.entries(E.errs || {}).filter(([k]) => k !== 'gp' || E.addr).map(([k, m]) => ({cg:'CoinGecko', markets:'CoinGecko (mercados)', age:'CoinGecko (histórico)', gp:'GoPlus (contrato e carteiras)', dex:'DexScreener'}[k] + ': ' + m));
   box.innerHTML = `<div class="evHead"><div><b class="${V[Vd.v][1]}" style="font-size:20px">${head}</b> <span class="dim">· ${Vd.c.ok} aprovados, ${Vd.c.att} em atenção, ${Vd.c.bad} reprovados, ${Vd.c.na} sem dado ou não verificados</span></div><button id="evGo">Atualizar</button></div>` +

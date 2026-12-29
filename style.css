@@ -188,3 +188,5 @@ button.link{background:none;border:0;min-height:0;padding:0 2px;color:var(--blue
 #evBox table.evt td:nth-child(1){min-width:200px}
 .mono{font-family:ui-monospace,monospace}
 .warnbox{border-left:3px solid var(--acc);background:rgba(240,185,11,.08);padding:8px 10px;margin:8px 0;border-radius:6px}
+#evBox a{color:var(--blue)}
+#evBox td.nowrap{white-space:nowrap}
