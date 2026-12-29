@@ -15,13 +15,13 @@ mkdirSync('out', { recursive: true });
 
 let prev = null;
 try { const r = await fetch(RAW + '?t=' + Date.now()); if (r.ok) prev = await r.json(); } catch (e) {}
-if (prev && prev.v === 4 && prev.coins && Object.keys(prev.coins).length && Date.now() - prev.at < 55 * 60e3) {
+if (prev && prev.v === 5 && prev.coins && Object.keys(prev.coins).length && Date.now() - prev.at < 55 * 60e3) {
   writeFileSync('out/cmc.json', JSON.stringify(prev));
   console.log('cmc.json reaproveitado, de', new Date(prev.at).toISOString());
   process.exit(0);
 }
 
-const out = { v: 4, at: Date.now(), src: 'CoinMarketCap', debug: {}, fields: ['id', 'slug', 'name', 'rank', 'first', 'chain', 'addr', 'mcap', 'fdv', 'circ', 'total', 'max', 'vol', 'added', 'pairs'], coins: {}, errors: [] };
+const out = { v: 5, at: Date.now(), src: 'CoinMarketCap', debug: {}, fields: ['id', 'slug', 'name', 'rank', 'first', 'chain', 'addr', 'mcap', 'fdv', 'circ', 'total', 'max', 'vol', 'added', 'pairs', 'c24', 'c7', 'c30'], coins: {}, errors: [] };
 const byId = new Map();
 
 try {
@@ -47,7 +47,7 @@ for (const start of [1, 5001]) {
       if (start === 1 && !out.debug.listing) out.debug.listing = Object.keys(c);
       const pl = c.platform || {}; if (!o.addr && (pl.token_address || pl.tokenAddress)) { o.addr = pl.token_address || pl.tokenAddress; o.chain = pl.slug || pl.name || null; }
       Object.assign(o, { rank: n(c.cmcRank) ?? o.rank, mcap: n(q.marketCap) || n(q.selfReportedMarketCap), fdv: n(q.fullyDilluttedMarketCap) ?? n(q.fullyDilutedMarketCap),
-        circ: n(c.circulatingSupply) || n(c.selfReportedCirculatingSupply), total: n(c.totalSupply), max: n(c.maxSupply), vol: n(q.volume24h), added: c.dateAdded || null, pairs: n(c.marketPairCount) });
+        circ: n(c.circulatingSupply) || n(c.selfReportedCirculatingSupply), total: n(c.totalSupply), max: n(c.maxSupply), vol: n(q.volume24h), added: c.dateAdded || null, pairs: n(c.marketPairCount), c24: n(q.percentChange24h), c7: n(q.percentChange7d), c30: n(q.percentChange30d) });
       byId.set(c.id, o);
     }
     console.log('listing', start, list.length);
@@ -56,9 +56,19 @@ for (const start of [1, 5001]) {
 }
 
 
+/* cópia do CoinGecko feita pelo robô, para quando o navegador bater no limite do CoinGecko */
+try {
+  const g = (u) => get(u);
+  const tr = await g('https://api.coingecko.com/api/v3/search/trending');
+  const mk = [];
+  for (const pg of [1, 2]) { try { mk.push(...await g(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=volume_desc&per_page=250&page=${pg}&price_change_percentage=24h,7d,30d`)); } catch (e) { out.errors.push('cg markets ' + pg + ': ' + e.message); } }
+  out.cg = { at: Date.now(), trend: (tr.coins || []).map((x) => x.item).map((i) => [String(i.symbol).toUpperCase(), i.name, i.market_cap_rank ?? null, i.data && i.data.price_change_percentage_24h ? n(i.data.price_change_percentage_24h.usd) : null]),
+    markets: mk.map((c) => [String(c.symbol).toUpperCase(), c.name, c.market_cap_rank ?? null, n(c.total_volume), n(c.market_cap), n(c.price_change_percentage_24h_in_currency), n(c.price_change_percentage_7d_in_currency), n(c.price_change_percentage_30d_in_currency)]) };
+} catch (e) { out.errors.push('cg: ' + e.message); }
+
 for (const o of byId.values()) {
   if (!o.sym) continue;
-  (out.coins[o.sym] = out.coins[o.sym] || []).push([o.id, o.slug, o.name, o.rank ?? null, o.first ?? null, o.chain ?? null, o.addr ?? null, o.mcap ?? null, o.fdv ?? null, o.circ ?? null, o.total ?? null, o.max ?? null, o.vol ?? null, o.added ?? null, o.pairs ?? null]);
+  (out.coins[o.sym] = out.coins[o.sym] || []).push([o.id, o.slug, o.name, o.rank ?? null, o.first ?? null, o.chain ?? null, o.addr ?? null, o.mcap ?? null, o.fdv ?? null, o.circ ?? null, o.total ?? null, o.max ?? null, o.vol ?? null, o.added ?? null, o.pairs ?? null, o.c24 ?? null, o.c7 ?? null, o.c30 ?? null]);
 }
 for (const k of Object.keys(out.coins)) out.coins[k].sort((a, b) => (a[3] || 1e9) - (b[3] || 1e9));
 

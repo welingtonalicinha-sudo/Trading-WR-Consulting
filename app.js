@@ -382,17 +382,32 @@ function socialText(S) {
 }
 const redditList = R => R && R.top.length ? '<ul class="read">' + R.top.map(p => `<li>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:var(--blue)">${esc(p.t)}</a>` : esc(p.t)} <span class="dim">r/${esc(p.sub)}</span></li>`).join('') + '</ul>' : '';
 const SOC_NOTE = '<div class="note">Fontes: CoinGecko (buscas, votos, seguidores), CoinMarketCap (watchlists e notícias, buscados pelo robô do repositório) e Reddit (posts nos fóruns de cripto). Os votos de alta e baixa do CoinMarketCap não entram: a consulta deles não respondeu ao robô. Menções no X e vídeos no YouTube precisam de chave paga.</div>';
+/* CoinGecko com menos chamadas: guarda o id do token e reaproveita o detalhe por 10 min */
+const CGC = {};
+async function cgId(b) {
+  try { const v = localStorage.getItem('cgid-' + b); if (v) return v; } catch (e) {}
+  const s = await getJSON(`https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(b)}`);
+  const hits = (s.coins || []).filter(c => String(c.symbol).toUpperCase() === b).sort((x, y) => (x.market_cap_rank || 1e9) - (y.market_cap_rank || 1e9));
+  if (!hits.length) throw miss();
+  try { localStorage.setItem('cgid-' + b, hits[0].id); } catch (e) {}
+  return hits[0].id;
+}
+function cgCoin(id) {
+  const c = CGC[id]; if (c && Date.now() - c.at < 10*60e3) return c.p;
+  const pr = getJSON(`https://api.coingecko.com/api/v3/coins/${id}?localization=false&tickers=false&market_data=true&community_data=true&developer_data=false&sparkline=false`);
+  CGC[id] = {at:Date.now(), p:pr}; pr.catch(() => { delete CGC[id]; }); return pr;
+}
+async function cgTrending() {
+  try { return await getJSON('https://api.coingecko.com/api/v3/search/trending'); }
+  catch (e) { const j = await cmcData(); if (j.cg && j.cg.trend) return {coins:j.cg.trend.map(t => ({item:{symbol:t[0], name:t[1], market_cap_rank:t[2], data:{price_change_percentage_24h:{usd:t[3]}}}}))}; throw e; }
+}
 async function loadSocial(force) {
   const b = st.sym, key = 'cg2-' + b;
   try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (!force && c && Date.now() - c.at < 10*60e3) { D.social = c; render(); return; } } catch (e) {}
   D.social = {loading:true, sym:b}; render();
   try {
-    const s = await getJSON(`https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(b)}`);
-    const hits = (s.coins || []).filter(c => String(c.symbol).toUpperCase() === b).sort((x, y) => (x.market_cap_rank || 1e9) - (y.market_cap_rank || 1e9));
-    if (!hits.length) throw miss();
-    const [coin, tr] = await Promise.all([
-      getJSON(`https://api.coingecko.com/api/v3/coins/${hits[0].id}?localization=false&tickers=false&market_data=true&community_data=true&developer_data=false&sparkline=false`),
-      getJSON('https://api.coingecko.com/api/v3/search/trending').catch(() => null)]);
+    const id0 = await cgId(b);
+    const [coin, tr] = await Promise.all([cgCoin(id0), cgTrending().catch(() => null)]);
     const md = coin.market_data || {}, cd = coin.community_data || {}, ln = coin.links || {};
     const trend = tr ? (tr.coins || []).map(c => c.item) : [];
     const out = {sym:b, at:Date.now(), id:coin.id, name:coin.name, rank:coin.market_cap_rank, up:num(coin.sentiment_votes_up_percentage),
@@ -584,6 +599,21 @@ function readout(T) {
   return out;
 }
 
+function cmcSocialHTML() {
+  const Ev = D.eval && D.eval.sym === st.sym ? D.eval : null;
+  if (!Ev || Ev.loading) return '<h2>No CoinMarketCap</h2><div class="dim">Buscando os dados do CoinMarketCap…</div>';
+  const C = Ev.cmc, Cs = Ev.cmcSoc;
+  if (!C) return `<h2>No CoinMarketCap</h2><div class="dim">${esc(Ev.errs && Ev.errs.cmc ? 'Sem dados: ' + Ev.errs.cmc + '.' : 'Sem dados do CoinMarketCap para este token.')}</div>`;
+  const dd = t => t ? new Date(t).toLocaleDateString('pt-BR') : '—';
+  return `<h2>No CoinMarketCap</h2><div class="kpis">${kpi('Watchlists', Cs && Cs.w != null ? Cs.w.toLocaleString('pt-BR') : '—', Cs && Cs.wr ? '#' + Cs.wr.toLocaleString('pt-BR') + ' entre os mais acompanhados' : 'pessoas acompanhando')}` +
+    kpi('Posição', C.rank ? '#' + C.rank : '—', C.pairs ? C.pairs + ' pares de negociação' : '') + kpi('Listado desde', dd(C.added), 'primeiro registro no CMC') +
+    kpi('Volume 24h', usd(C.vol), Cs && (Cs.cex || Cs.dex) ? `corretoras ${usd(Cs.cex)} · DEX ${usd(Cs.dex)}` : 'CoinMarketCap') +
+    (Cs && Cs.ath ? kpi('Topo histórico', px(Cs.ath), dd(Cs.athT)) : '') + '</div>' +
+    (Cs && Cs.tags && Cs.tags.length ? `<div class="note">Categorias no CMC: ${Cs.tags.map(esc).join(', ')}</div>` : '') +
+    (Cs && Cs.news && Cs.news.length ? `<h3>Notícias no CoinMarketCap</h3><ul>${Cs.news.map(n => `<li>${n[1] ? dd(n[1]) + ' · ' : ''}${n[3] && /^https:\/\/coinmarketcap\.com\//.test(n[3]) ? `<a href="${esc(n[3])}" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">${esc(n[0])}</a>` : esc(n[0])}${n[2] ? ' <span class="dim">(' + esc(n[2]) + ')</span>' : ''}</li>`).join('')}</ul>` : '') +
+    (!Cs ? '<div class="dim">As watchlists e as notícias deste token ainda não foram buscadas pelo robô; ele atualiza aos poucos os tokens mais usados.</div>' : '') +
+    '<div class="note">Os votos de alta e baixa do CoinMarketCap não entram: a consulta deles não respondeu ao robô.</div>';
+}
 function socialHTML() {
   const S = D.social, b = esc(st.sym);
   const links = `<div class="links"><a href="https://x.com/search?q=%24${encodeURIComponent(st.sym)}&amp;f=live" target="_blank" rel="noopener">Posts recentes sobre $${b} no X</a>` +
@@ -592,14 +622,14 @@ function socialHTML() {
     (S && S.home ? `<a href="${esc(S.home)}" target="_blank" rel="noopener">Site do projeto</a>` : '') + '</div>';
   if (!S || S.sym !== st.sym) return '<h2>Movimentação social</h2><div class="dim">Abrindo…</div>' + links;
   if (S.loading) return '<h2>Movimentação social</h2><div class="dim">Buscando no CoinGecko…</div>' + links;
-  if (S.err) return `<h2>Movimentação social</h2><div class="err">${esc(S.err)}</div><button id="socRetry">Tentar de novo</button>` + links;
+  if (S.err) return `<h2>Movimentação social</h2><div class="note">${esc(S.err)} <button id="socRetry" class="link">Tentar de novo</button></div>` + cmcSocialHTML() + links;
   const circ = S.circ && (S.max || S.total) ? S.circ/(S.max || S.total) : null;
   return `<h2>Movimentação social de ${esc(S.name)}</h2><p>${socialText(S)}</p>` +
     `<div class="kpis">${kpi('No trending do CoinGecko', S.trending >= 0 ? (S.trending + 1) + 'º lugar' : 'Não', 'buscas das últimas 24h', S.trending >= 0 ? 'pos' : '')}` +
     kpi('Sentimento CoinGecko', S.up != null ? br(S.up.toFixed(0)) + '% otimista' : '—', 'votos de usuários', S.up == null ? '' : S.up >= 60 ? 'pos' : S.up <= 40 ? 'neg' : '') +
     kpi('Usuários acompanhando', S.watch != null ? S.watch.toLocaleString('pt-BR') : '—', 'listas no CoinGecko') +
     (S.tw ? kpi('Seguidores no X', S.tw.toLocaleString('pt-BR')) : '') + (S.tg ? kpi('Membros no Telegram', S.tg.toLocaleString('pt-BR')) : '') + (S.rd ? kpi('Inscritos no Reddit', S.rd.toLocaleString('pt-BR')) : '') + '</div>' +
-    (S.up != null ? `<div class="meter"><em style="width:${S.up}%"></em></div>` : '') +
+    (S.up != null ? `<div class="meter"><em style="width:${S.up}%"></em></div>` : '') + cmcSocialHTML() +
     `<h2>Fundamentos rápidos</h2><div class="kpis">${kpi('Ranking', S.rank ? S.rank + 'º' : '—')}${kpi('Market cap', usd(S.mcap))}${kpi('FDV', usd(S.fdv), S.mcap && S.fdv ? 'market cap é ' + br((S.mcap/S.fdv*100).toFixed(0)) + '% do FDV' : '')}` +
     `${kpi('Em circulação', circ != null ? br((circ*100).toFixed(1)) + '%' : '—', 'da oferta ' + (S.max ? 'máxima' : 'total'), circ != null && circ < 0.3 ? 'neg' : '')}${kpi('Distância da máxima', S.athChg != null ? br(S.athChg.toFixed(0)) + '%' : '—', '', 'neg')}</div>` +
     (S.cats.length ? `<div class="note">Categorias: ${S.cats.map(esc).join(', ')}</div>` : '') + links +
@@ -648,7 +678,7 @@ function setTab(t, fromHash) {
   if (mkt() !== before) loadCandles();
   if ((t === 'social' || t === 'resumo') && (!D.social || D.social.sym !== st.sym)) loadSocial();
   if (t === 'social') loadRank();
-  if ((t === 'aval' || t === 'resumo') && (!D.eval || D.eval.sym !== st.sym)) setTimeout(() => { if (!D.eval || D.eval.sym !== st.sym) loadEval(); }, t === 'aval' ? 0 : 2500);
+  if ((t === 'aval' || t === 'resumo' || t === 'social') && (!D.eval || D.eval.sym !== st.sym)) setTimeout(() => { if (!D.eval || D.eval.sym !== st.sym) loadEval(); }, t === 'aval' ? 0 : 2500);
   if (t === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
   if (t === 'notas') drawSync();
   try { sideCheck(); } catch (e) {}
@@ -659,7 +689,7 @@ function setSym(v) {
   v = String(v).toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!v) return;
   st.sym = v; save(); controls(); loadNotes(); favBtn(); D.extras = {}; D.fhist = []; if (fs) fs.setData([]);
   loadAll(); if (st.tab === 'social' || st.tab === 'resumo') loadSocial();
-  if (st.tab === 'resumo' || st.tab === 'aval') { const s0 = st.sym; setTimeout(() => { if (st.sym === s0) loadEval(); }, st.tab === 'aval' ? 0 : 2500); }
+  if (st.tab === 'resumo' || st.tab === 'aval' || st.tab === 'social') { const s0 = st.sym; setTimeout(() => { if (st.sym === s0) loadEval(); }, st.tab === 'aval' ? 0 : 2500); }
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
 addEventListener('hashchange', () => setTab(location.hash.slice(1), true));
@@ -694,7 +724,21 @@ async function loadRank(force) {
     RK.trend = tr ? (tr.coins || []).map(x => x.item).map(i => ({s:String(i.symbol).toUpperCase(), n:i.name, rank:i.market_cap_rank,
       c24h:i.data && i.data.price_change_percentage_24h ? num(i.data.price_change_percentage_24h.usd) : null})) : [];
     RK.at = Date.now(); RK.err = '';
-  } catch (e) { RK.err = `O CoinGecko não respondeu (${e.message}). Ele limita buscas sem chave; tente de novo em 1 minuto.`; }
+    RK.src = 'CoinGecko';
+  } catch (e) {
+    try {
+      const j = await cmcData();
+      if (j.cg && j.cg.markets && j.cg.markets.length) {
+        RK.cg = j.cg.markets.map(c => ({s:c[0], n:c[1], rank:c[2], vol:c[3], mcap:c[4], c24h:c[5], c7d:c[6], c30d:c[7]})).filter((c, i, a) => !STABLE.has(c.s) && a.findIndex(x => x.s === c.s) === i);
+        RK.trend = (j.cg.trend || []).map(t => ({s:t[0], n:t[1], rank:t[2], c24h:t[3]})); RK.at = j.cg.at; RK.src = 'cópia do CoinGecko feita pelo robô';
+      } else {
+        const all = Object.values(j.coins || {}).map(l => l[0]).filter(x => x && x[12] && !STABLE.has(String(x[1]).toUpperCase()));
+        RK.cg = all.sort((a, z) => (z[12] || 0) - (a[12] || 0)).slice(0, 500).map(x => ({s:Object.keys(j.coins).find(k => j.coins[k][0] === x) || x[1], n:x[2], rank:x[3], vol:x[12], mcap:x[7], c24h:x[15], c7d:x[16], c30d:x[17]}));
+        RK.trend = []; RK.at = j.at; RK.src = 'CoinMarketCap (robô)';
+      }
+      RK.err = '';
+    } catch (e2) { RK.err = `O CoinGecko não respondeu (${e.message}) e a cópia do robô também não carregou. Tente de novo em 1 minuto.`; }
+  }
   RK.busy = false; drawRank(); drawPicker();
   loadRankVol();
 }
@@ -724,7 +768,7 @@ function drawRank() {
   const P = RK.per, key = 'c' + P, lbl = PERS.find(x => x[0] === P)[1];
   if (RK.err && !RK.cg) { $('rk').innerHTML = ''; $('rkStatus').innerHTML = `<span class="err">${esc(RK.err)}</span>`; return; }
   if (!RK.cg) return;
-  $('rkStatus').textContent = `Atualizado às ${new Date(RK.at).toLocaleTimeString('pt-BR')} · ${RK.cg.length} tokens de maior volume no CoinGecko.`;
+  $('rkStatus').textContent = `Atualizado às ${new Date(RK.at).toLocaleTimeString('pt-BR')} · ${RK.cg.length} tokens de maior volume · fonte: ${RK.src || 'CoinGecko'}${RK.src && RK.src !== 'CoinGecko' ? ' (o CoinGecko não respondeu ao navegador agora)' : ''}.`;
   const liquid = RK.cg.filter(c => c[key] != null && (c.vol || 0) >= 1e6);
   const up = liquid.filter(c => c[key] > 0).sort((a, z) => z[key] - a[key]).slice(0, 10), dn = liquid.filter(c => c[key] < 0).sort((a, z) => a[key] - z[key]).slice(0, 10);
   const vol = [...RK.cg].filter(c => c.vol).sort((a, z) => z.vol - a.vol).slice(0, 10);
@@ -1593,11 +1637,8 @@ async function loadEval(force) {
   D.eval = {loading:true, sym:b}; render();
   const out = {sym:b, at:Date.now(), errs:{}};
   try {
-    let id = D.social && D.social.sym === b && D.social.id;
-    if (!id) { const s = await getJSON(`https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(b)}`);
-      const hits = (s.coins || []).filter(c => String(c.symbol).toUpperCase() === b).sort((x, y) => (x.market_cap_rank || 1e9) - (y.market_cap_rank || 1e9));
-      if (!hits.length) throw miss(); id = hits[0].id; }
-    const coin = await getJSON(`https://api.coingecko.com/api/v3/coins/${id}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=false`);
+    const id = (D.social && D.social.sym === b && D.social.id) || await cgId(b);
+    const coin = await cgCoin(id);
     const md = coin.market_data || {};
     Object.assign(out, {id:coin.id, name:coin.name, mcap:num(md.market_cap && md.market_cap.usd), fdv:num(md.fully_diluted_valuation && md.fully_diluted_valuation.usd),
       circ:num(md.circulating_supply), total:num(md.total_supply), max:num(md.max_supply), vol:num(md.total_volume && md.total_volume.usd), genesis:coin.genesis_date || null,
@@ -1813,7 +1854,7 @@ try { initCharts(); } catch (e) { $('chart').textContent = 'O gráfico não abri
 render(); loadAll();
 if (st.tab === 'social' || st.tab === 'resumo') loadSocial();
 if (st.tab === 'social') loadRank();
-if (st.tab === 'resumo' || st.tab === 'aval') setTimeout(() => loadEval(), st.tab === 'aval' ? 0 : 2500);
+if (st.tab === 'resumo' || st.tab === 'aval' || st.tab === 'social') setTimeout(() => loadEval(), st.tab === 'aval' ? 0 : 2500);
 if (st.tab === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
 favBtn();
 if (st.tab === 'funding') loadRadar();
