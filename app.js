@@ -643,6 +643,7 @@ function setTab(t, fromHash) {
   if ((t === 'social' || t === 'resumo') && (!D.social || D.social.sym !== st.sym)) loadSocial();
   if (t === 'social') loadRank();
   if (t === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
+  if (t === 'notas') drawSync();
   if (t === 'funding' && !R.at) loadRadar();
   if (!fromHash && location.hash !== '#' + t) { try { history.replaceState(null, '', '#' + t); } catch (e) {} }
 }
@@ -1387,7 +1388,7 @@ function drawModels() {
   try { cs.setMarkers(M.markers.sort((a, b) => a.time - b.time)); } catch (e) {}
   $('mdl').innerHTML = out.join(''); $('mdl').hidden = !out.length;
   if (vr) { try { chart.timeScale().setVisibleLogicalRange(vr); } catch (e) {} }
-  mdlCount();
+  mdlCount(); sideCheck();
 }
 function openPop(w) { closePops(); POP[w] = true; $(w + 'Pop').hidden = false; $(w + 'Btn').classList.add('open'); if (w === 'ind') drawIndPop(); else if (w === 'pos') drawPosPop(); else drawMdlPop(); }
 function closePops() { ['ind', 'mdl', 'pos'].forEach(w => { POP[w] = false; $(w + 'Pop').hidden = true; $(w + 'Btn').classList.remove('open'); }); }
@@ -1424,7 +1425,7 @@ function drawPositions() {
     posLines.push(cs.createPriceLine({price:p.entry, color:short ? '#ff7b72' : '#58a6ff', lineWidth:2, lineStyle:0, axisLabelVisible:true, title:'Entrada ' + (p.mkt === 'spot' ? 'spot' : (short ? 'short ' : 'long ') + br(p.lev) + 'x') + (c.plPct != null ? ' ' + pct(c.plPct, 1) : '')}));
     if (c.liq) posLines.push(cs.createPriceLine({price:c.liq, color:'#ef5350', lineWidth:1, lineStyle:2, axisLabelVisible:true, title:'Liquidação aprox.'}));
   });
-  if (!list.length) { $('posBox').hidden = true; $('posBox').innerHTML = ''; return; }
+  if (!list.length) { $('posBox').hidden = true; $('posBox').innerHTML = ''; sideCheck(); return; }
   let tot = 0, totPl = 0;
   const rows = list.map(p => { const c = posCalc(p, price); tot += p.amt; totPl += c.pl || 0;
     return `<tr><td class="name">${esc(posName(p))}</td><td>${px(p.entry)}</td><td>${usd2(p.amt)}</td><td>${p.mkt === 'perp' ? usd2(c.size) : '—'}</td><td class="${cls(c.pl)}">${usd2(c.pl)}</td><td class="${cls(c.pl)}">${pct(c.plPct, 1)}</td>` +
@@ -1433,7 +1434,8 @@ function drawPositions() {
   $('posBox').innerHTML = `<h3>Minhas entradas em ${esc(st.sym)}</h3>` +
     `<div class="kpis">${kpi('Aporte total', usd2(tot))}${kpi('Preço atual', px(price), esc(D.chartEx || st.ex) + ' ' + (mkt() === 'perp' ? 'perpétuo' : 'spot'))}${kpi('Lucro ou prejuízo', usd2(totPl), pct(tot ? totPl/tot : null, 1) + ' sobre o aporte', cls(totPl))}${kpi('Valor agora', usd2(tot + totPl))}</div>` +
     `<div class="tbl"><table><thead><tr><th class="name">Posição</th><th>Entrada</th><th>Aporte</th><th>Tamanho</th><th>Resultado</th><th>%</th><th>Liquidação</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` +
-    `<div class="note">Só uma anotação neste navegador: não envia ordem e não conecta na corretora. O cálculo usa o preço do gráfico e não inclui taxas nem funding. A liquidação é aproximada, com margem isolada e 0,5% de manutenção; a da corretora pode ser um pouco diferente.</div>`;
+    `<div class="note">Só uma anotação neste navegador: não envia ordem e não conecta na corretora. Para levar para outro aparelho, use a aba Notas. O cálculo usa o preço do gráfico e não inclui taxas nem funding. A liquidação é aproximada, com margem isolada e 0,5% de manutenção; a da corretora pode ser um pouco diferente.</div>`;
+  sideCheck();
 }
 function drawPosPop() {
   const k = D.candles, price = k.length ? k[k.length - 1].close : null, p = posEdit ? myPos().find(x => x.id === posEdit) : null;
@@ -1470,6 +1472,81 @@ $('posBtn').addEventListener('click', () => { if (POP.pos) closePops(); else { p
 $('posPop').addEventListener('click', onPosClick); $('posBox').addEventListener('click', onPosClick);
 $('posPop').addEventListener('change', e => { if (e.target.id === 'pM') posPerpVis(); });
 $('posPop').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') posSave(); });
+
+/* ---------- levar os dados para outro aparelho (código ou arquivo; nada sai do navegador) ---------- */
+const CFG_KEYS = ['inds','mdl','msL','dvP','avA','fibN','wykN','wykMode','wyk'];
+function exportData() {
+  const notes = {};
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('notas-')) { const v = localStorage.getItem(k); if (v) notes[k.slice(6)] = v; } } } catch (e) {}
+  const cfg = {}; CFG_KEYS.forEach(k => { if (st[k] !== undefined) cfg[k] = st[k]; });
+  let radar = null; try { radar = JSON.parse(localStorage.getItem('radar-cfg') || 'null'); } catch (e) {}
+  return {app:'painel-trading', v:1, at:new Date().toISOString(), pos:POS, favs:FAVS, cfg, notes, radar};
+}
+const toCode = o => 'PAINEL1:' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+function fromCode(txt) {
+  txt = String(txt || '').trim(); if (!txt) throw new Error('vazio');
+  let o;
+  if (txt.startsWith('{')) o = JSON.parse(txt);
+  else { const b = txt.replace(/^PAINEL1:/, '').replace(/\s+/g, ''); o = JSON.parse(decodeURIComponent(escape(atob(b)))); }
+  if (!o || o.app !== 'painel-trading') throw new Error('formato');
+  return o;
+}
+function syncSummary(o) {
+  const np = Object.values(o.pos || {}).reduce((a, l) => a + (Array.isArray(l) ? l.length : 0), 0);
+  return `${np} entrada${np === 1 ? '' : 's'}, ${(o.favs || []).length} favorito${(o.favs || []).length === 1 ? '' : 's'}, ${Object.keys(o.notes || {}).length} ${Object.keys(o.notes || {}).length === 1 ? 'anotação' : 'anotações'} e ${(o.cfg && o.cfg.inds || []).length} indicadores`;
+}
+function drawSync() {
+  const o = exportData();
+  $('syncBox').innerHTML = `<h2>Levar para outro aparelho</h2>` +
+    `<div class="note" style="margin-top:0">Cada navegador guarda a própria lista. Para usar o mesmo no celular e no computador, gere o código aqui e cole no outro aparelho, nesta mesma aba. O código fica só com você: nada é enviado para fora do navegador.</div>` +
+    `<h3>1. Exportar deste aparelho</h3><div class="dim">Tem ${esc(syncSummary(o))}.</div>` +
+    `<div class="row" style="margin:6px 0"><button id="sxCopy" class="on">Copiar código</button><button id="sxFile">Baixar arquivo</button></div>` +
+    `<textarea id="sxOut" readonly rows="3" aria-label="Código para copiar"></textarea><div id="sxMsg" class="dim"></div>` +
+    `<h3 style="margin-top:14px">2. Importar no outro aparelho</h3>` +
+    `<textarea id="sxIn" rows="3" placeholder="Cole aqui o código que começa com PAINEL1:" aria-label="Código para importar"></textarea>` +
+    `<div class="row" style="margin:6px 0"><label class="dim">ou escolha o arquivo <input type="file" id="sxFileIn" accept=".json,application/json,text/plain"></label></div>` +
+    `<div id="sxPrev"></div>`;
+}
+function syncPreview() {
+  let o; try { o = fromCode($('sxIn').value); } catch (e) { $('sxPrev').innerHTML = $('sxIn').value.trim() ? '<div class="err">Esse código não é do painel ou veio incompleto. Copie de novo o código inteiro.</div>' : ''; return; }
+  $('sxPrev').innerHTML = `<div>O código tem ${esc(syncSummary(o))}${o.at ? ', gerado em ' + esc(new Date(o.at).toLocaleString('pt-BR')) : ''}.</div>` +
+    `<div class="row" style="margin:6px 0"><button id="sxMerge" class="on">Juntar com o que já tenho</button><button id="sxReplace">Substituir tudo</button></div>` +
+    `<div class="dim">Juntar soma as entradas, os favoritos e as anotações e mantém os indicadores deste aparelho. Substituir troca tudo deste aparelho pelo que veio no código.</div>`;
+}
+function syncApply(replace) {
+  let o; try { o = fromCode($('sxIn').value); } catch (e) { return; }
+  try {
+    const pos = replace ? {} : JSON.parse(localStorage.getItem('pos') || '{}') || {};
+    Object.entries(o.pos || {}).forEach(([sym, list]) => { if (!Array.isArray(list)) return; const cur = pos[sym] || []; list.forEach(p => { if (p && p.id && p.entry > 0 && p.amt > 0 && !cur.some(x => x.id === p.id)) cur.push(p); }); if (cur.length) pos[sym] = cur; });
+    localStorage.setItem('pos', JSON.stringify(pos));
+    const favs = replace ? [] : (JSON.parse(localStorage.getItem('favs') || '[]') || []).filter(x => typeof x === 'string'); (o.favs || []).forEach(f => { if (typeof f === 'string' && !favs.includes(f)) favs.push(f); });
+    localStorage.setItem('favs', JSON.stringify(favs));
+    if (replace) { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k && k.startsWith('notas-')) localStorage.removeItem(k); } }
+    Object.entries(o.notes || {}).forEach(([sym, txt]) => { if (typeof txt !== 'string') return; const k = 'notas-' + sym, cur = localStorage.getItem(k) || '';
+      localStorage.setItem(k, !cur || replace || cur === txt ? txt : cur.includes(txt) ? cur : cur + '\n\n--- importado ---\n' + txt); });
+    if (replace && o.cfg) { const cur = JSON.parse(localStorage.getItem('painel3') || '{}'); CFG_KEYS.forEach(k => { if (o.cfg[k] !== undefined) cur[k] = o.cfg[k]; }); localStorage.setItem('painel3', JSON.stringify(cur)); }
+    if (replace && o.radar) localStorage.setItem('radar-cfg', JSON.stringify(o.radar));
+  } catch (e) { $('sxPrev').innerHTML = '<div class="err">Não consegui salvar os dados neste navegador.</div>'; return; }
+  $('sxPrev').innerHTML = '<div class="pos">Importado. Recarregando o painel…</div>';
+  setTimeout(() => location.reload(), 700);
+}
+$('syncBox').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'sxCopy') { const code = toCode(exportData()); $('sxOut').value = code; $('sxOut').select();
+    const ok = () => { $('sxMsg').textContent = 'Código copiado. Agora cole no outro aparelho, na aba Notas.'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(ok, () => { try { document.execCommand('copy'); ok(); } catch (er) { $('sxMsg').textContent = 'Selecionei o código: copie com Ctrl+C ou segurando o dedo nele.'; } });
+    else { try { document.execCommand('copy'); ok(); } catch (er) { $('sxMsg').textContent = 'Selecionei o código: copie com Ctrl+C ou segurando o dedo nele.'; } } }
+  if (b.id === 'sxFile') { const blob = new Blob([JSON.stringify(exportData(), null, 1)], {type:'application/json'}), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'painel-trading-' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    $('sxMsg').textContent = 'Arquivo baixado. Abra o painel no outro aparelho, vá na aba Notas e escolha o arquivo.'; }
+  if (b.id === 'sxMerge') syncApply(false);
+  if (b.id === 'sxReplace') syncApply(true);
+});
+$('syncBox').addEventListener('input', e => { if (e.target.id === 'sxIn') syncPreview(); });
+$('syncBox').addEventListener('change', e => { if (e.target.id === 'sxFileIn' && e.target.files && e.target.files[0]) { const r = new FileReader(); r.onload = () => { $('sxIn').value = String(r.result || ''); syncPreview(); }; r.readAsText(e.target.files[0]); } });
+drawSync();
+/* coluna lateral do gráfico em telas largas: some quando não há quadro */
+function sideCheck() { const any = ['posBox','wyk','mdl'].some(id => !$(id).hidden); $('chartGrid').classList.toggle('noside', !any); }
 
 indChips(); mdlCount();
 

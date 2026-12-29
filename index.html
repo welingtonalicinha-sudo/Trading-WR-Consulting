@@ -6,7 +6,7 @@
 <title>Painel de trading</title>
 <meta name="theme-color" content="#0d1117">
 <meta http-equiv="Cache-Control" content="no-cache">
-<link rel="stylesheet" href="style.css?v=20261229i">
+<link rel="stylesheet" href="style.css?v=20261229j">
 </head>
 <body>
 <header>
@@ -48,22 +48,27 @@
         <label id="wykNBox" hidden class="dim"><select id="wykMode" aria-label="Tipo de Wyckoff"><option value="auto">Wyckoff automático</option><option value="acc">Acumulação</option><option value="dist">Distribuição</option></select> Faixa: <input id="wykN" type="number" min="20" max="400" step="5" value="60" aria-label="Candles na faixa"> candles</label>
       </div>
       <div id="indChips" class="ichips"></div>
-      <div id="chartWrap"><div id="legend"></div><div id="chart"></div><div id="osc"></div></div>
-      <div class="note" id="chartNote"></div>
-      <div id="posBox" hidden></div>
-      <div id="wyk" hidden></div>
-      <div id="mdl" hidden></div>
+      <div id="chartGrid" class="chartGrid noside">
+        <div class="chartMain">
+          <div id="chartWrap"><div id="legend"></div><div id="chart"></div><div id="osc"></div></div>
+          <div class="note" id="chartNote"></div>
+        </div>
+        <div class="chartSide">
+          <div id="posBox" hidden></div>
+          <div id="wyk" hidden></div>
+          <div id="mdl" hidden></div>
+        </div>
+      </div>
     </section>
 
     <section data-pane="resumo">
       <div class="kpis" id="kpis"></div>
-      <h2>Onde está o volume</h2>
-      <div class="bars" id="share"></div>
-      <h2>Leitura automática</h2>
-      <ul class="read" id="read"></ul>
-      <div class="note">Sinais calculados a partir dos números do painel. Não é recomendação de operação.</div>
-      <h2>Social</h2>
-      <div id="socMini"></div>
+      <div class="cols">
+        <div><h2>Onde está o volume</h2><div class="bars" id="share"></div></div>
+        <div><h2>Leitura automática</h2><ul class="read" id="read"></ul>
+          <div class="note">Sinais calculados a partir dos números do painel. Não é recomendação de operação.</div></div>
+        <div><h2>Social</h2><div id="socMini"></div></div>
+      </div>
     </section>
 
     <section data-pane="favs">
@@ -119,11 +124,12 @@
       <h2>Minhas anotações de <span id="notesSym"></span></h2>
       <textarea id="notes" placeholder="Tese, níveis, plano de entrada e saída…"></textarea>
       <div class="note">Fica salvo só neste navegador, separado por token.</div>
+      <div id="syncBox" class="syncBox"></div>
     </section>
   </main>
 </div>
 
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
-<script src="app.js?v=20261229i"></script>
+<script src="app.js?v=20261229j"></script>
 </body>
 </html>

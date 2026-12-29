@@ -11,7 +11,7 @@ button.on{background:var(--acc);color:#111;border-color:var(--acc);font-weight:6
 #sym{width:7em;text-transform:uppercase;font-weight:600}
 .quote{font-variant-numeric:tabular-nums;font-size:15px}
 .quote b{font-size:18px}
-.app{display:grid;grid-template-columns:170px minmax(0,1fr);max-width:1500px;margin:0 auto}
+.app{display:grid;grid-template-columns:170px minmax(0,1fr);max-width:2560px;margin:0 auto}
 nav{display:flex;flex-direction:column;gap:4px;padding:12px 8px;position:sticky;top:61px;align-self:start}
 nav button{text-align:left;border:0;background:transparent;color:var(--muted);padding:10px 12px}
 nav button.on{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:inset 3px 0 0 var(--acc)}
@@ -147,3 +147,17 @@ button.star{min-height:32px}
 #posBox td button{min-height:32px;padding:2px 10px;margin-left:4px}
 .posForm label{display:flex;flex-direction:column;gap:3px}
 .posForm input[type=number]{width:9em}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:0 24px}
+.syncBox{margin-top:24px;background:var(--panel);border-radius:10px;padding:2px 14px 14px}
+.syncBox h3{font-size:15px;margin:10px 0 4px}
+.syncBox textarea{width:100%;min-height:64px;font-size:13px;font-family:ui-monospace,monospace}
+@media(min-width:1280px){
+  .chartGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,32%);gap:16px;align-items:start}
+  .chartGrid.noside{grid-template-columns:minmax(0,1fr)}
+  .chartGrid.noside .chartSide{display:none}
+  .chartSide{position:sticky;top:70px;max-height:calc(100vh - 84px);overflow:auto}
+  .chartSide #posBox,.chartSide #wyk,.chartSide #mdl .mbox{margin-top:0}
+  .chartSide #posBox .kpis,.chartSide #wyk .kpis{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+  #chart{height:60vh}
+}
+@media(min-width:1800px){.chartGrid{grid-template-columns:minmax(0,1fr) minmax(440px,30%)}}
