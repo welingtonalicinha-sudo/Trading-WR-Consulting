@@ -1167,13 +1167,13 @@ const IND = {
   bb:{name:'Bollinger', long:'Bandas de Bollinger', std:'padrão 20 e 2 desvios', params:[{k:'p', l:'Período', d:20, min:2, max:300}, {k:'m', l:'Desvios', d:2, min:0.5, max:5, step:0.1}], color:true},
   vwap:{name:'VWAP', long:'Preço médio ponderado pelo volume', std:'reinicia a cada dia, semana ou mês', params:[{k:'r', l:'Reinicia', d:'auto', opts:[['auto','Automático pelo tempo gráfico'],['d','Todo dia'],['w','Toda semana'],['m','Todo mês'],['n','Nunca']]}], color:true},
   vol:{name:'Volume', long:'Volume de cada candle, com média', std:'média de 20, zero desliga', params:[{k:'ma', l:'Média do volume', d:20, min:0, max:500}], colors:[['c','Cor da média'],['cu','Barras de alta'],['cd','Barras de baixa']]},
-  rsi:{name:'RSI', long:'Índice de força relativa', std:'padrão 14, níveis 70 e 30', pane:true, params:[{k:'p', l:'Período', d:14, min:2, max:100}, {k:'hi', l:'Sobrecompra', d:70, min:50, max:95, hide:true}, {k:'lo', l:'Sobrevenda', d:30, min:5, max:50, hide:true}], color:true},
+  rsi:{name:'RSI', long:'Índice de força relativa', std:'padrão 14 e 7 juntos, níveis 70 e 30', pane:true, colors:[['c','Cor do RSI principal'],['c2','Cor da segunda linha']], params:[{k:'p', l:'Período', d:14, min:2, max:100}, {k:'p2', l:'Segunda linha (curto prazo; 0 desliga)', d:7, min:0, max:100, hide:true}, {k:'hi', l:'Sobrecompra', d:70, min:50, max:95, hide:true}, {k:'lo', l:'Sobrevenda', d:30, min:5, max:50, hide:true}], color:true},
   macd:{name:'MACD', long:'Convergência e divergência de médias', std:'padrão 12, 26 e 9', pane:true, params:[{k:'f', l:'Rápida', d:12, min:1, max:200}, {k:'s', l:'Lenta', d:26, min:2, max:400}, {k:'g', l:'Sinal', d:9, min:1, max:100}], color:true},
   stoch:{name:'Estocástico', long:'Oscilador estocástico', std:'padrão 14, 3 e 3', pane:true, params:[{k:'k', l:'%K', d:14, min:2, max:100}, {k:'ks', l:'Suavização', d:3, min:1, max:20}, {k:'d', l:'%D', d:3, min:1, max:20}], color:true},
   atr:{name:'ATR', long:'Amplitude média (volatilidade)', std:'padrão 14', pane:true, params:[{k:'p', l:'Período', d:14, min:1, max:200}], color:true}
 };
 const IND_NEXT = {ema:[9,21,50,200,20,100], sma:[20,50,100,200,30]};
-const indLabel = x => { const d = IND[x.t]; if (!d) return x.t; if (x.t === 'vol') return x.p.ma ? 'Volume MA ' + x.p.ma : 'Volume'; const v = d.params.filter(p => !p.opts && !p.hide).map(p => br(x.p[p.k])); return d.name + (v.length ? ' ' + v.join(' ') : ''); };
+const indLabel = x => { const d = IND[x.t]; if (!d) return x.t; if (x.t === 'vol') return x.p.ma ? 'Volume MA ' + x.p.ma : 'Volume'; if (x.t === 'rsi') return 'RSI ' + x.p.p + (x.p.p2 ? ' e ' + x.p.p2 : ''); const v = d.params.filter(p => !p.opts && !p.hide).map(p => br(x.p[p.k])); return d.name + (v.length ? ' ' + v.join(' ') : ''); };
 let indSeq = 0;
 const newInd = (t, extra) => {
   const d = IND[t], p = {}; d.params.forEach(q => p[q.k] = q.d);
@@ -1190,7 +1190,7 @@ function defaultInds() {
 }
 if (!Array.isArray(st.inds)) st.inds = defaultInds();
 st.inds = st.inds.filter(x => x && IND[x.t]);
-st.inds.forEach(x => { x.p = x.p || {}; IND[x.t].params.forEach(q => { if (x.p[q.k] == null) x.p[q.k] = q.d; }); if (x.t === 'vol') { if (!x.c) x.c = '#58a6ff'; x.cu = x.cu || '#26a69a'; x.cd = x.cd || '#ef5350'; } });
+st.inds.forEach(x => { x.p = x.p || {}; IND[x.t].params.forEach(q => { if (x.p[q.k] == null) x.p[q.k] = q.d; }); if (x.t === 'rsi' && !x.c2) x.c2 = '#ffa657'; if (x.t === 'vol') { if (!x.c) x.c = '#58a6ff'; x.cu = x.cu || '#26a69a'; x.cd = x.cd || '#ef5350'; } });
 const hexA = (h, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); if (!m) return h; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 
 function sma(v, p) { const out = []; let s = 0, n = 0; v.forEach((x, i) => { if (x == null) { out.push(null); s = 0; n = 0; return; } s += x; n++; if (n > p) { s -= v[i - p]; n = p; } out.push(n === p ? s/p : null); }); return out; }
@@ -1215,7 +1215,7 @@ function buildInds() {
     if (x.t === 'vol') { if (x.p.ma) o.s.push(chart.addLineSeries({...lineOpt(x.c), priceScaleId:''})); IS[x.id] = o; return; }
     if (d.pane) {
       o.el = document.createElement('div'); o.el.className = 'pane';
-      o.el.innerHTML = `<span class="plabel" style="color:${esc(x.c)}">${esc(indLabel(x))}</span><div class="pch"></div>`;
+      o.el.innerHTML = `<span class="plabel">${x.t === 'rsi' ? `<b style="color:${esc(x.c)}">RSI ${x.p.p}</b>${x.p.p2 ? ` · <b style="color:${esc(x.c2 || '#ffa657')}">RSI ${x.p.p2}</b> <span class="dim">curto prazo</span>` : ''}` : `<span style="color:${esc(x.c)}">${esc(indLabel(x))}</span>`}</span><div class="pch"></div>`;
       $('osc').appendChild(o.el);
       o.ch = LW.createChart(o.el.querySelector('.pch'), {...base, timeScale:{...base.timeScale, visible:false}});
       panes.push(o.ch);
@@ -1224,6 +1224,7 @@ function buildInds() {
         const hi = x.t === 'rsi' ? x.p.hi : 80, lo = x.t === 'rsi' ? x.p.lo : 20;
         [hi, lo].forEach(v => a.createPriceLine({price:v, color:'#444c56', lineWidth:1, lineStyle:2, axisLabelVisible:false}));
         if (x.t === 'stoch') o.s.push(o.ch.addLineSeries(lineOpt('#ffa657')));
+        if (x.t === 'rsi' && x.p.p2) o.s.push(o.ch.addLineSeries({...lineOpt(x.c2 || '#ffa657'), lastValueVisible:true}));
       } else if (x.t === 'macd') {
         o.s.push(o.ch.addHistogramSeries({priceLineVisible:false, lastValueVisible:false}));
         const m = o.ch.addLineSeries({...lineOpt(x.c), lastValueVisible:true}); o.s.push(m);
@@ -1251,7 +1252,7 @@ function drawInds(k, t) {
     else if (x.t === 'sma') o.s[0].setData(ser(sma(c, p.p)));
     else if (x.t === 'bb') { const m = sma(c, p.p), sd = stdev(c, p.p, m); o.s[0].setData(ser(m.map((v, i) => v == null ? null : v + p.m*sd[i]))); o.s[1].setData(ser(m)); o.s[2].setData(ser(m.map((v, i) => v == null ? null : v - p.m*sd[i]))); }
     else if (x.t === 'vwap') o.s[0].setData(ser(vwapCalc(k, p.r)));
-    else if (x.t === 'rsi') o.s[0].setData(ser(rsi(c, p.p)));
+    else if (x.t === 'rsi') { o.s[0].setData(ser(rsi(c, p.p))); if (o.s[1]) o.s[1].setData(ser(rsi(c, p.p2))); }
     else if (x.t === 'atr') o.s[0].setData(ser(rma(k.map((x2, i) => i ? Math.max(x2.high - x2.low, Math.abs(x2.high - k[i-1].close), Math.abs(x2.low - k[i-1].close)) : x2.high - x2.low), p.p)));
     else if (x.t === 'stoch') {
       const raw = k.map((x2, i) => { if (i < p.k - 1) return null; let hh = -Infinity, ll = Infinity; for (let j = i - p.k + 1; j <= i; j++) { hh = Math.max(hh, k[j].high); ll = Math.min(ll, k[j].low); } return hh > ll ? (x2.close - ll)/(hh - ll)*100 : 50; });
