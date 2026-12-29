@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['tools/mexc.mjs', 'tools/cmc.mjs', '.github/workflows/mexc.yml']
+    paths: ['tools/mexc.mjs', 'tools/cmc.mjs', 'tools/cmcsoc.mjs', '.github/workflows/mexc.yml']
 permissions:
   contents: write
 concurrency:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   buscar:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,6 +24,7 @@ jobs:
           node-version: 20
       - run: node tools/mexc.mjs
       - run: node tools/cmc.mjs || echo 'CoinMarketCap falhou'
+      - run: node tools/cmcsoc.mjs || echo 'Social do CoinMarketCap falhou'
       - name: Publicar no ramo data
         run: |
           cd out

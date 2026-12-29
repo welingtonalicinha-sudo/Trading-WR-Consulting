@@ -56,17 +56,6 @@ for (const start of [1, 5001]) {
 }
 
 
-/* diagnóstico: o que a página de um token do CMC traz de social */
-out.debug.probe = {};
-for (const [k, u] of [['detail', 'https://api.coinmarketcap.com/data-api/v3/cryptocurrency/detail?id=42642'],
-  ['gv1', 'https://api.coinmarketcap.com/gravity/v4/gravity/vote/query-vote?cryptoId=42642&type=1'],
-  ['gv2', 'https://api.coinmarketcap.com/gravity/v3/gravity/vote/query-vote?cryptoId=42642'],
-  ['vs', 'https://api.coinmarketcap.com/data-api/v3/cryptocurrency/vote-stat?cryptoId=42642'],
-  ['community', 'https://api.coinmarketcap.com/content/v3/news?coins=42642&page=1&size=3']]) {
-  try { const r = await fetch(u, { headers: H }); const t = await r.text(); let body = t.slice(0, 1500); if (k === 'detail') { try { const j = JSON.parse(t).data; body = JSON.stringify({ keys: Object.keys(j), statistics: j.statistics, watch: j.watchCount, wr: j.watchListRanking, holders: j.holders, sentiment: j.sentiment || j.vote || null, social: j.urls }); } catch (e) {} } out.debug.probe[k] = { st: r.status, body }; }
-  catch (e) { out.debug.probe[k] = { err: e.message }; }
-}
-
 for (const o of byId.values()) {
   if (!o.sym) continue;
   (out.coins[o.sym] = out.coins[o.sym] || []).push([o.id, o.slug, o.name, o.rank ?? null, o.first ?? null, o.chain ?? null, o.addr ?? null, o.mcap ?? null, o.fdv ?? null, o.circ ?? null, o.total ?? null, o.max ?? null, o.vol ?? null, o.added ?? null, o.pairs ?? null]);
