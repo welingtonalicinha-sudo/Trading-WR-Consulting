@@ -10,7 +10,7 @@ const EMAS = [{p:9,c:'#f0b90b'},{p:21,c:'#58a6ff'},{p:50,c:'#d2a8ff'},{p:200,c:'
 const EXS = ['Binance','OKX','Bybit','Bitget','Gate','MEXC'];
 const st = {sym:'BTC', tf:'1h', ex:'Binance', tab:'resumo', emaOn:{9:true,21:true,50:true,200:false}};
 try { Object.assign(st, JSON.parse(localStorage.getItem('painel3') || '{}')); } catch (e) {}
-const save = () => { try { localStorage.setItem('painel3', JSON.stringify({sym:st.sym, tf:st.tf, ex:st.ex, tab:st.tab, emaOn:st.emaOn, wyk:st.wyk, wykN:st.wykN})); } catch (e) {} };
+const save = () => { try { localStorage.setItem('painel3', JSON.stringify({sym:st.sym, tf:st.tf, ex:st.ex, tab:st.tab, emaOn:st.emaOn, wyk:st.wyk, wykN:st.wykN, inds:st.inds, mdl:st.mdl, msL:st.msL, dvP:st.dvP, avA:st.avA, avT:st.avT, fibN:st.fibN})); } catch (e) {} };
 const D = {rows:{}, candles:[], extras:{}, fhist:[], social:null};
 
 const $ = id => document.getElementById(id);
@@ -248,20 +248,17 @@ function rsi(v, p = 14) { const out = [null]; let g = 0, l = 0;
 const LW = window.LightweightCharts;
 const tz = -new Date().getTimezoneOffset()*60;
 const base = {autoSize:true, layout:{background:{type:'solid', color:'#0d1117'}, textColor:'#8b949e'},
-  grid:{vertLines:{color:'#1c222b'}, horzLines:{color:'#1c222b'}}, rightPriceScale:{borderColor:'#2a313c'},
+  grid:{vertLines:{color:'#1c222b'}, horzLines:{color:'#1c222b'}}, rightPriceScale:{borderColor:'#2a313c', minimumWidth:72},
   timeScale:{borderColor:'#2a313c', timeVisible:true}, crosshair:{mode:0}};
-let chart, rsiChart, fChart, cs, vs, rs, fs, emaS = {};
+let chart, fChart, cs, vs, fs;
 function initCharts() {
   if (!LW) { $('chart').textContent = 'A biblioteca do gráfico não carregou. Recarregue a página.'; return; }
   chart = LW.createChart($('chart'), base);
   cs = chart.addCandlestickSeries({upColor:'#26a69a', downColor:'#ef5350', borderVisible:false, wickUpColor:'#26a69a', wickDownColor:'#ef5350'});
   vs = chart.addHistogramSeries({priceFormat:{type:'volume'}, priceScaleId:'', lastValueVisible:false, priceLineVisible:false});
   vs.priceScale().applyOptions({scaleMargins:{top:0.8, bottom:0}});
-  EMAS.forEach(e => { emaS[e.p] = chart.addLineSeries({color:e.c, lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false}); });
-  rsiChart = LW.createChart($('rsi'), {...base, timeScale:{...base.timeScale, visible:false}});
-  rs = rsiChart.addLineSeries({color:'#d2a8ff', lineWidth:1, priceLineVisible:false});
-  [70, 30].forEach(v => rs.createPriceLine({price:v, color:'#444c56', lineWidth:1, lineStyle:2, axisLabelVisible:false}));
-  chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r) rsiChart.timeScale().setVisibleLogicalRange(r); });
+  chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r) panes.forEach(p => p.timeScale().setVisibleLogicalRange(r)); });
+  chart.subscribeClick(p => { if (st.mdl && st.mdl.av && st.avA === 'click' && p && p.time) { st.avT = p.time - tz; save(); drawModels(); } });
   chart.subscribeCrosshairMove(p => legend(p && p.seriesData && p.seriesData.get(cs)));
   fChart = LW.createChart($('fchart'), {...base, timeScale:{...base.timeScale, timeVisible:true}});
   fs = fChart.addHistogramSeries({priceFormat:{type:'custom', formatter:v => br((v*100).toFixed(4)) + '%'}, priceLineVisible:false});
@@ -278,10 +275,8 @@ function drawChart(keep) {
   const last = c[c.length-1] || 1, dig = last >= 100 ? 2 : last >= 1 ? 4 : Math.min(8, Math.max(4, 4 - Math.floor(Math.log10(last))));
   cs.applyOptions({priceFormat:{type:'price', precision:dig, minMove:Math.pow(10, -dig)}});
   cs.setData(k.map(x => ({time:t(x), open:x.open, high:x.high, low:x.low, close:x.close})));
-  vs.setData(k.map(x => ({time:t(x), value:x.vol || 0, color:x.close >= x.open ? 'rgba(38,166,154,.45)' : 'rgba(239,83,80,.45)'})));
-  EMAS.forEach(e => { const a = ema(c, e.p); emaS[e.p].setData(st.emaOn[e.p] ? k.map((x, i) => a[i] == null ? {time:t(x)} : {time:t(x), value:a[i]}) : []); });
-  const r = rsi(c); rs.setData(k.map((x, i) => r[i] == null ? {time:t(x)} : {time:t(x), value:r[i]}));
-  try { drawWyckoff(); } catch (e) {}
+  drawInds(k, t);
+  try { drawModels(); } catch (e) {}
   if (!keep) chart.timeScale().fitContent();
   legend();
 }
@@ -636,7 +631,6 @@ function controls() {
   $('sym').value = st.sym;
   $('ex').innerHTML = EXS.map(e => `<option>${e}</option>`).join(''); $('ex').value = st.ex;
   $('tfs').innerHTML = TFS.map(t => `<button data-tf="${t}" class="${t === st.tf ? 'on' : ''}">${t}</button>`).join('');
-  $('emas').innerHTML = EMAS.map(e => `<button data-ema="${e.p}" class="${st.emaOn[e.p] ? 'on' : ''}" style="${st.emaOn[e.p] ? '' : 'color:' + e.c}">EMA ${e.p}</button>`).join('');
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === st.tab));
   document.querySelectorAll('section[data-pane]').forEach(s => s.classList.toggle('show', s.dataset.pane === st.tab));
   $('chartBox').classList.toggle('hide', !['resumo','spot','perp'].includes(st.tab));
@@ -659,7 +653,6 @@ function setSym(v) {
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
 addEventListener('hashchange', () => setTab(location.hash.slice(1), true));
 $('tfs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.tf = b.dataset.tf; save(); controls(); loadCandles(); });
-$('emas').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.emaOn[b.dataset.ema] = !st.emaOn[b.dataset.ema]; save(); controls(); drawChart(true); });
 $('ex').addEventListener('change', () => { st.ex = $('ex').value; save(); loadCandles(); });
 $('sym').addEventListener('change', () => setSym($('sym').value));
 $('sym').addEventListener('keydown', e => { if (e.key === 'Enter') $('sym').blur(); });
@@ -969,14 +962,13 @@ function zonesHTML(W, Z) {
 function wykClear() {
   if (!cs) return;
   wykLines.forEach(l => { try { cs.removePriceLine(l); } catch (e) {} }); wykLines = [];
-  try { cs.setMarkers([]); } catch (e) {}
   if (wykPath) { try { chart.removeSeries(wykPath); } catch (e) {} wykPath = null; }
   wykZones.forEach(z => { try { chart.removeSeries(z); } catch (e) {} }); wykZones = [];
 }
 function drawWyckoff() {
   if (!chart) return;
   wykClear();
-  $('wyk').hidden = !st.wyk; $('wykNBox').hidden = !st.wyk; $('wykBtn').classList.toggle('on', !!st.wyk);
+  $('wyk').hidden = !st.wyk; $('wykNBox').hidden = !st.wyk;
   if (!st.wyk) return;
   const W = wyckoff(D.candles, st.wykN || 60);
   if (W.err) { $('wyk').innerHTML = `<h3>Simulação Wyckoff</h3><div class="dim">${esc(W.err)}</div>`; return; }
@@ -988,7 +980,7 @@ function drawWyckoff() {
   if (W.test) mk.push({x:W.test, pos:'belowBar', c:'#d2a8ff', s:'circle', t:'Teste'});
   if (W.sos) mk.push({x:W.sos, pos:'aboveBar', c:'#2ea043', s:'arrowDown', t:'Rompimento'});
   mk.push({x:D.candles[D.candles.length - W.N], pos:'aboveBar', c:'#8b949e', s:'square', t:'Início da faixa'});
-  cs.setMarkers(mk.sort((a, z) => a.x.time - z.x.time).map(m => ({time:tt(m.x), position:m.pos, color:m.c, shape:m.s, text:m.t})));
+  M.markers.push(...mk.map(m => ({time:tt(m.x), position:m.pos, color:m.c, shape:m.s, text:m.t})));
   if (!W.broken) {
     const step = TFSEC[st.tf] || 86400, n = Math.max(3, Math.round(W.N*0.12));
     const pts = [[0, W.price]];
@@ -1028,9 +1020,299 @@ function drawWyckoff() {
     `<ul>${ev.map(e => `<li>${e}</li>`).join('')}</ul>` + (W.broken ? '' : zonesHTML(W, Z)) +
     `<div class="note">Faixa dos últimos ${W.N} candles. Linha amarela tracejada: o caminho se o Wyckoff se confirmar (teste, rompimento, volta para testar a resistência e alvo). Faixas verdes: zonas de entrada; cheia quando a fase já aconteceu, clara e tracejada quando ainda é prevista. É um cenário, não uma previsão: a faixa automática pode pegar o trecho errado, o tempo da linha é só ilustrativo e o alvo pela altura da faixa é a regra clássica, mas o mercado pode parar antes ou ir além. Ajuste o número de candles para encaixar a faixa que você enxerga.</div>`;
 }
-$('wykBtn').addEventListener('click', () => { st.wyk = !st.wyk; save(); drawWyckoff(); if (st.wyk) chart.timeScale().fitContent(); });
-$('wykN').addEventListener('change', () => { const v = Math.round(num($('wykN').value) || 60); st.wykN = Math.max(20, Math.min(400, v)); $('wykN').value = st.wykN; save(); drawWyckoff(); });
+$('wykN').addEventListener('change', () => { const v = Math.round(num($('wykN').value) || 60); st.wykN = Math.max(20, Math.min(400, v)); $('wykN').value = st.wykN; save(); drawModels(); });
 $('wykN').value = st.wykN || 60;
+
+/* ---------- indicadores configuráveis ---------- */
+const PAL = ['#f0b90b','#58a6ff','#d2a8ff','#ff7b72','#3fb950','#f778ba','#79c0ff','#ffa657'];
+const IND = {
+  ema:{name:'EMA', long:'Média móvel exponencial', std:'padrão 9, 21, 50 e 200', params:[{k:'p', l:'Período', d:20, min:1, max:500}], color:true},
+  sma:{name:'SMA', long:'Média móvel simples', std:'padrão 20, 50, 100 e 200', params:[{k:'p', l:'Período', d:20, min:1, max:500}], color:true},
+  bb:{name:'Bollinger', long:'Bandas de Bollinger', std:'padrão 20 e 2 desvios', params:[{k:'p', l:'Período', d:20, min:2, max:300}, {k:'m', l:'Desvios', d:2, min:0.5, max:5, step:0.1}], color:true},
+  vwap:{name:'VWAP', long:'Preço médio ponderado pelo volume', std:'reinicia a cada dia, semana ou mês', params:[{k:'r', l:'Reinicia', d:'auto', opts:[['auto','Automático pelo tempo gráfico'],['d','Todo dia'],['w','Toda semana'],['m','Todo mês'],['n','Nunca']]}], color:true},
+  vol:{name:'Volume', long:'Volume de cada candle', std:'barras no pé do gráfico', params:[], color:false},
+  rsi:{name:'RSI', long:'Índice de força relativa', std:'padrão 14, níveis 70 e 30', pane:true, params:[{k:'p', l:'Período', d:14, min:2, max:100}, {k:'hi', l:'Sobrecompra', d:70, min:50, max:95, hide:true}, {k:'lo', l:'Sobrevenda', d:30, min:5, max:50, hide:true}], color:true},
+  macd:{name:'MACD', long:'Convergência e divergência de médias', std:'padrão 12, 26 e 9', pane:true, params:[{k:'f', l:'Rápida', d:12, min:1, max:200}, {k:'s', l:'Lenta', d:26, min:2, max:400}, {k:'g', l:'Sinal', d:9, min:1, max:100}], color:true},
+  stoch:{name:'Estocástico', long:'Oscilador estocástico', std:'padrão 14, 3 e 3', pane:true, params:[{k:'k', l:'%K', d:14, min:2, max:100}, {k:'ks', l:'Suavização', d:3, min:1, max:20}, {k:'d', l:'%D', d:3, min:1, max:20}], color:true},
+  atr:{name:'ATR', long:'Amplitude média (volatilidade)', std:'padrão 14', pane:true, params:[{k:'p', l:'Período', d:14, min:1, max:200}], color:true}
+};
+const IND_NEXT = {ema:[9,21,50,200,20,100], sma:[20,50,100,200,30]};
+const indLabel = x => { const d = IND[x.t]; if (!d) return x.t; const v = d.params.filter(p => !p.opts && !p.hide).map(p => br(x.p[p.k])); return d.name + (v.length ? ' ' + v.join(' ') : ''); };
+let indSeq = 0;
+const newInd = (t, extra) => {
+  const d = IND[t], p = {}; d.params.forEach(q => p[q.k] = q.d);
+  if (IND_NEXT[t]) { const used = (st.inds || []).filter(x => x.t === t).map(x => x.p.p); const n = IND_NEXT[t].find(v => !used.includes(v)); if (n) p.p = n; }
+  const usedC = (st.inds || []).map(x => x.c), c = PAL.find(v => !usedC.includes(v)) || PAL[0];
+  return {id:'i' + Date.now().toString(36) + (indSeq++), t, p, c:t === 'rsi' ? '#d2a8ff' : c, ...(extra || {})};
+};
+function defaultInds() {
+  const on = st.emaOn || {9:true, 21:true, 50:true};
+  const list = [{id:'vol', t:'vol', p:{}, c:''}];
+  EMAS.forEach(e => { if (on[e.p]) list.push({id:'ema' + e.p, t:'ema', p:{p:e.p}, c:e.c}); });
+  list.push({id:'rsi14', t:'rsi', p:{p:14, hi:70, lo:30}, c:'#d2a8ff'});
+  return list;
+}
+if (!Array.isArray(st.inds)) st.inds = defaultInds();
+st.inds = st.inds.filter(x => x && IND[x.t]);
+
+function sma(v, p) { const out = []; let s = 0, n = 0; v.forEach((x, i) => { if (x == null) { out.push(null); s = 0; n = 0; return; } s += x; n++; if (n > p) { s -= v[i - p]; n = p; } out.push(n === p ? s/p : null); }); return out; }
+function emaN(v, p) { const out = []; const k = 2/(p+1); let e = null, buf = [];
+  v.forEach(x => { if (x == null) { out.push(null); return; } if (e === null) { buf.push(x); if (buf.length < p) { out.push(null); return; } e = sum(buf)/p; out.push(e); return; } e = x*k + e*(1-k); out.push(e); }); return out; }
+function stdev(v, p, m) { return v.map((x, i) => { if (i < p - 1 || m[i] == null) return null; let s = 0; for (let j = i - p + 1; j <= i; j++) s += (v[j] - m[i])**2; return Math.sqrt(s/p); }); }
+function rma(v, p) { const out = []; let r = null, buf = []; v.forEach(x => { if (x == null) { out.push(null); return; } if (r === null) { buf.push(x); if (buf.length < p) { out.push(null); return; } r = sum(buf)/p; out.push(r); return; } r = (r*(p-1) + x)/p; out.push(r); }); return out; }
+const vwapKey = (t, r) => { const d = new Date(t*1000); return r === 'd' ? Math.floor(t/86400) : r === 'w' ? Math.floor((t/86400 + 3)/7) : r === 'm' ? d.getUTCFullYear()*12 + d.getUTCMonth() : 0; };
+function vwapCalc(k, r) {
+  if (r === 'auto') r = ['5m','15m','1h','2h'].includes(st.tf) ? 'd' : st.tf === '4h' ? 'w' : st.tf === '1d' ? 'm' : 'n';
+  let key = null, pv = 0, vv = 0; return k.map(x => { const kk = vwapKey(x.time, r); if (kk !== key) { key = kk; pv = 0; vv = 0; } const tp = (x.high + x.low + x.close)/3, v = x.vol || 0; pv += tp*v; vv += v; return vv > 0 ? pv/vv : tp; });
+}
+
+const IS = {}; let indSig = '', panes = [];
+const lineOpt = (color, w = 1, style = 0) => ({color, lineWidth:w, lineStyle:style, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
+function buildInds() {
+  const sig = JSON.stringify(st.inds); if (sig === indSig) return; indSig = sig;
+  Object.keys(IS).forEach(id => { const o = IS[id]; o.s.forEach(s => { try { (o.ch || chart).removeSeries(s); } catch (e) {} }); if (o.ch) { try { o.ch.remove(); } catch (e) {} o.el.remove(); } delete IS[id]; });
+  panes = [];
+  st.inds.forEach(x => {
+    const d = IND[x.t], o = {s:[], x};
+    if (x.t === 'vol') { IS[x.id] = o; return; }
+    if (d.pane) {
+      o.el = document.createElement('div'); o.el.className = 'pane';
+      o.el.innerHTML = `<span class="plabel" style="color:${esc(x.c)}">${esc(indLabel(x))}</span><div class="pch"></div>`;
+      $('osc').appendChild(o.el);
+      o.ch = LW.createChart(o.el.querySelector('.pch'), {...base, timeScale:{...base.timeScale, visible:false}});
+      panes.push(o.ch);
+      if (x.t === 'rsi' || x.t === 'stoch') {
+        const a = o.ch.addLineSeries({...lineOpt(x.c), lastValueVisible:true}); o.s.push(a);
+        const hi = x.t === 'rsi' ? x.p.hi : 80, lo = x.t === 'rsi' ? x.p.lo : 20;
+        [hi, lo].forEach(v => a.createPriceLine({price:v, color:'#444c56', lineWidth:1, lineStyle:2, axisLabelVisible:false}));
+        if (x.t === 'stoch') o.s.push(o.ch.addLineSeries(lineOpt('#ffa657')));
+      } else if (x.t === 'macd') {
+        o.s.push(o.ch.addHistogramSeries({priceLineVisible:false, lastValueVisible:false}));
+        const m = o.ch.addLineSeries({...lineOpt(x.c), lastValueVisible:true}); o.s.push(m);
+        o.s.push(o.ch.addLineSeries(lineOpt('#ffa657')));
+        m.createPriceLine({price:0, color:'#444c56', lineWidth:1, lineStyle:2, axisLabelVisible:false});
+      } else o.s.push(o.ch.addLineSeries({...lineOpt(x.c), lastValueVisible:true}));
+    } else if (x.t === 'bb') {
+      o.s.push(chart.addLineSeries(lineOpt(x.c, 1, 2)), chart.addLineSeries(lineOpt(x.c)), chart.addLineSeries(lineOpt(x.c, 1, 2)));
+    } else o.s.push(chart.addLineSeries(lineOpt(x.c, x.t === 'vwap' ? 2 : 1)));
+    IS[x.id] = o;
+  });
+  const r = chart.timeScale().getVisibleLogicalRange(); if (r) panes.forEach(p => p.timeScale().setVisibleLogicalRange(r));
+  indChips();
+}
+function drawInds(k, t) {
+  buildInds();
+  const c = k.map(x => x.close), ser = a => k.map((x, i) => a[i] == null ? {time:t(x)} : {time:t(x), value:a[i]});
+  vs.setData(st.inds.some(x => x.t === 'vol') ? k.map(x => ({time:t(x), value:x.vol || 0, color:x.close >= x.open ? 'rgba(38,166,154,.45)' : 'rgba(239,83,80,.45)'})) : []);
+  st.inds.forEach(x => {
+    const o = IS[x.id]; if (!o || !o.s.length) return; const p = x.p;
+    if (x.t === 'ema') o.s[0].setData(ser(ema(c, p.p)));
+    else if (x.t === 'sma') o.s[0].setData(ser(sma(c, p.p)));
+    else if (x.t === 'bb') { const m = sma(c, p.p), sd = stdev(c, p.p, m); o.s[0].setData(ser(m.map((v, i) => v == null ? null : v + p.m*sd[i]))); o.s[1].setData(ser(m)); o.s[2].setData(ser(m.map((v, i) => v == null ? null : v - p.m*sd[i]))); }
+    else if (x.t === 'vwap') o.s[0].setData(ser(vwapCalc(k, p.r)));
+    else if (x.t === 'rsi') o.s[0].setData(ser(rsi(c, p.p)));
+    else if (x.t === 'atr') o.s[0].setData(ser(rma(k.map((x2, i) => i ? Math.max(x2.high - x2.low, Math.abs(x2.high - k[i-1].close), Math.abs(x2.low - k[i-1].close)) : x2.high - x2.low), p.p)));
+    else if (x.t === 'stoch') {
+      const raw = k.map((x2, i) => { if (i < p.k - 1) return null; let hh = -Infinity, ll = Infinity; for (let j = i - p.k + 1; j <= i; j++) { hh = Math.max(hh, k[j].high); ll = Math.min(ll, k[j].low); } return hh > ll ? (x2.close - ll)/(hh - ll)*100 : 50; });
+      const kk = sma(raw, p.ks), dd = sma(kk, p.d); o.s[0].setData(ser(kk)); o.s[1].setData(ser(dd));
+    } else if (x.t === 'macd') {
+      const f = emaN(c, p.f), s = emaN(c, p.s), m = f.map((v, i) => v == null || s[i] == null ? null : v - s[i]), g = emaN(m, p.g);
+      o.s[0].setData(k.map((x2, i) => { if (m[i] == null || g[i] == null) return {time:t(x2)}; const h = m[i] - g[i], hp = i && m[i-1] != null && g[i-1] != null ? m[i-1] - g[i-1] : h;
+        return {time:t(x2), value:h, color:h >= 0 ? (h >= hp ? '#26a69a' : 'rgba(38,166,154,.5)') : (h <= hp ? '#ef5350' : 'rgba(239,83,80,.5)')}; }));
+      o.s[1].setData(ser(m)); o.s[2].setData(ser(g));
+    }
+  });
+}
+function indChips() {
+  $('indChips').innerHTML = st.inds.map(x => `<span class="ichip"><button data-ind-cfg="${x.id}" title="Configurar"><i style="background:${x.c ? esc(x.c) : 'var(--muted)'}"></i>${esc(indLabel(x))} <span aria-hidden="true">⚙</span></button><button data-ind-rm="${x.id}" aria-label="Remover ${esc(indLabel(x))}" title="Remover">×</button></span>`).join('');
+  $('indBtn').textContent = 'Indicadores' + (st.inds.length ? ' · ' + st.inds.length : '');
+}
+const POP = {ind:false, mdl:false, cfg:null};
+function drawIndPop() {
+  const cfgRow = x => { const d = IND[x.t];
+    const fields = d.params.map(q => q.opts ? `<label>${q.l} <select data-ind-p="${q.k}">${q.opts.map(([v, l]) => `<option value="${v}"${x.p[q.k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`
+      : `<label>${q.l} <input type="number" data-ind-p="${q.k}" value="${x.p[q.k]}" min="${q.min}" max="${q.max}" step="${q.step || 1}"></label>`).join('');
+    return `<div class="icfg" data-for="${x.id}">${fields}${d.color ? `<label>Cor <input type="color" data-ind-c value="${esc(x.c)}"></label>` : ''}${d.params.length ? `<button data-ind-def="${x.id}">Padrão de mercado</button>` : ''}</div>`; };
+  $('indPop').innerHTML = `<div class="popHead"><b>Indicadores</b><button data-close>Fechar</button></div>` +
+    `<h4>No gráfico</h4>` + (st.inds.length ? `<ul class="plist">${st.inds.map(x => `<li><div class="prow"><span><i class="sw" style="background:${x.c ? esc(x.c) : 'var(--muted)'}"></i><b>${esc(indLabel(x))}</b> <span class="dim">${esc(IND[x.t].long)}</span></span><span><button data-ind-cfg="${x.id}" class="${POP.cfg === x.id ? 'on' : ''}">Configurar</button><button data-ind-rm="${x.id}">Remover</button></span></div>${POP.cfg === x.id ? cfgRow(x) : ''}</li>`).join('')}</ul>` : '<div class="dim">Nenhum indicador. Adicione abaixo.</div>') +
+    `<h4>Adicionar</h4><ul class="plist">${Object.keys(IND).map(t => `<li><button class="padd" data-ind-add="${t}"><b>${IND[t].name}</b> <span class="dim">${IND[t].long} · ${IND[t].std}</span></button></li>`).join('')}</ul>` +
+    `<div class="row" style="margin-top:8px"><button data-ind-reset>Voltar ao conjunto inicial</button></div>` +
+    `<div class="note">Cada indicador entra com o ajuste mais usado no mercado. Toque em Configurar para mudar período e cor. A escolha fica salva neste navegador.</div>`;
+}
+function indChanged() { save(); indSig = ''; drawChart(true); if (POP.ind) drawIndPop(); else indChips(); }
+function onIndClick(e) {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.hasAttribute('data-close')) { closePops(); return; }
+  if (b.dataset.indAdd) { const x = newInd(b.dataset.indAdd); if (x.t === 'vol' && st.inds.some(y => y.t === 'vol')) return; st.inds.push(x); POP.cfg = x.id; if (!POP.ind) openPop('ind'); indChanged(); return; }
+  if (b.dataset.indRm) { st.inds = st.inds.filter(x => x.id !== b.dataset.indRm); indChanged(); return; }
+  if (b.dataset.indCfg) { POP.cfg = POP.cfg === b.dataset.indCfg && POP.ind ? null : b.dataset.indCfg; if (!POP.ind) { POP.cfg = b.dataset.indCfg; openPop('ind'); } else drawIndPop(); return; }
+  if (b.dataset.indDef) { const x = st.inds.find(y => y.id === b.dataset.indDef); if (x) { IND[x.t].params.forEach(q => x.p[q.k] = q.d); indChanged(); } return; }
+  if (b.hasAttribute('data-ind-reset')) { st.inds = defaultInds(); POP.cfg = null; indChanged(); }
+}
+function onIndInput(e) {
+  const box = e.target.closest('.icfg'); if (!box) return; const x = st.inds.find(y => y.id === box.dataset.for); if (!x) return;
+  if (e.target.hasAttribute('data-ind-c')) x.c = e.target.value;
+  else { const q = IND[x.t].params.find(z => z.k === e.target.dataset.indP); if (!q) return;
+    if (q.opts) x.p[q.k] = e.target.value; else { let v = num(e.target.value); if (v == null) v = q.d; v = Math.max(q.min, Math.min(q.max, v)); x.p[q.k] = q.step ? Math.round(v*10)/10 : Math.round(v); } }
+  indChanged();
+}
+
+/* ---------- modelos de simulação ---------- */
+const MODELS = [
+  {k:'wyk', name:'Wyckoff (acumulação)', desc:'Faixa, clímax de venda, spring, teste, rompimento, zonas de entrada e alvo. Ajuste os candles da faixa na barra do gráfico.'},
+  {k:'ms', name:'Estrutura de mercado', desc:'Topos e fundos (HH, HL, LH, LL), rompimento de estrutura (BOS) e mudança de caráter (CHoCH), que marca a virada.'},
+  {k:'dv', name:'Divergência de RSI', desc:'Preço faz fundo mais baixo e o RSI faz fundo mais alto (alta), ou o contrário nos topos (baixa).'},
+  {k:'av', name:'VWAP ancorado', desc:'Preço médio pago por quem entrou desde um ponto, como a estreia ou o fundo. Linha laranja com faixas de um desvio.'},
+  {k:'fib', name:'Fibonacci do último movimento', desc:'Retrações de 23,6% a 78,6% e extensão de 161,8% do maior movimento nos últimos candles.'}
+];
+if (!st.mdl || typeof st.mdl !== 'object') st.mdl = {};
+if (st.wyk) st.mdl.wyk = true;
+st.msL = st.msL || 5; st.dvP = st.dvP || 14; st.avA = st.avA || 'first'; st.fibN = st.fibN || 120;
+function drawMdlPop() {
+  const set = k => {
+    if (k === 'ms') return `<label>Candles de cada lado do topo/fundo <input type="number" data-mset="msL" value="${st.msL}" min="2" max="20"></label>`;
+    if (k === 'dv') return `<label>Período do RSI <input type="number" data-mset="dvP" value="${st.dvP}" min="2" max="50"></label>`;
+    if (k === 'av') return `<label>Âncora <select data-mset="avA">${[['first','Início do histórico carregado (a estreia, num token novo no diário)'],['low','Menor fundo do histórico carregado'],['high','Maior topo do histórico carregado'],['click','Candle que eu tocar no gráfico']].map(([v, l]) => `<option value="${v}"${st.avA === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>${st.avA === 'click' ? '<div class="dim">Toque num candle do gráfico para ancorar.</div>' : ''}`;
+    if (k === 'fib') return `<label>Candles do movimento <input type="number" data-mset="fibN" value="${st.fibN}" min="20" max="500" step="10"></label>`;
+    return '';
+  };
+  $('mdlPop').innerHTML = `<div class="popHead"><b>Modelos de simulação</b><button data-close>Fechar</button></div><div class="dim">Ligue um ou mais. Cada um desenha no gráfico e explica embaixo dele.</div>` +
+    `<ul class="plist">${MODELS.map(m => `<li><label class="mrow"><input type="checkbox" data-mdl="${m.k}"${st.mdl[m.k] ? ' checked' : ''}> <b>${m.name}</b></label><div class="dim">${m.desc}</div>${st.mdl[m.k] ? `<div class="icfg">${set(m.k)}</div>` : ''}</li>`).join('')}</ul>` +
+    `<div class="note">São leituras automáticas para estudo, não sinais de compra ou venda.</div>`;
+}
+function mdlCount() { const n = MODELS.filter(m => st.mdl[m.k]).length; $('mdlBtn').textContent = 'Modelos' + (n ? ' · ' + n : ''); }
+function onMdlChange(e) {
+  const el = e.target;
+  if (el.dataset.mdl) { st.mdl[el.dataset.mdl] = el.checked; if (el.dataset.mdl === 'wyk') st.wyk = el.checked; save(); drawMdlPop(); drawModels(); if (el.checked) chart.timeScale().fitContent(); return; }
+  if (el.dataset.mset) { const k = el.dataset.mset; if (k === 'avA') st.avA = el.value; else { const lim = {msL:[2,20], dvP:[2,50], fibN:[20,500]}[k]; let v = Math.round(num(el.value) || st[k]); v = Math.max(lim[0], Math.min(lim[1], v)); st[k] = v; el.value = v; }
+    save(); if (k === 'avA') drawMdlPop(); drawModels(); }
+}
+
+const M = {markers:[], lines:[], series:[], pane:[]};
+function modelsClear() {
+  M.lines.forEach(l => { try { cs.removePriceLine(l); } catch (e) {} });
+  M.series.forEach(s => { try { chart.removeSeries(s); } catch (e) {} });
+  M.pane.forEach(([ch, s]) => { try { ch.removeSeries(s); } catch (e) {} });
+  M.markers = []; M.lines = []; M.series = []; M.pane = [];
+}
+const tt = x => x.time + tz;
+const mLine = (price, color, title, style = 2) => M.lines.push(cs.createPriceLine({price, color, lineWidth:1, lineStyle:style, axisLabelVisible:true, title}));
+const mSeg = (pts, color, style = 0, w = 1, ch) => { const s = (ch || chart).addLineSeries(lineOpt(color, w, style)); s.setData(pts); if (ch) M.pane.push([ch, s]); else M.series.push(s); return s; };
+const mMark = (x, position, color, shape, text) => M.markers.push({time:tt(x), position, color, shape, text});
+function pivots(k, L) {
+  const hs = [], ls = [];
+  for (let i = L; i < k.length - L; i++) {
+    let h = true, l = true;
+    for (let j = i - L; j <= i + L && (h || l); j++) { if (j === i) continue; if (k[j].high > k[i].high || (j > i && k[j].high === k[i].high)) h = false; if (k[j].low < k[i].low || (j > i && k[j].low === k[i].low)) l = false; }
+    if (h) hs.push(i); if (l) ls.push(i);
+  }
+  return {hs, ls};
+}
+
+function modelMS(k) {
+  const L = st.msL, {hs, ls} = pivots(k, L); if (hs.length < 2 || ls.length < 2) return {err:'Poucos topos e fundos nesse histórico. Diminua os candles de cada lado ou mude o tempo gráfico.'};
+  const tag = []; hs.forEach((i, n) => { if (n) tag.push({i, hi:true, t:k[i].high > k[hs[n-1]].high ? 'HH' : 'LH'}); }); ls.forEach((i, n) => { if (n) tag.push({i, hi:false, t:k[i].low > k[ls[n-1]].low ? 'HL' : 'LL'}); });
+  tag.sort((a, b) => a.i - b.i).slice(-12).forEach(p => mMark(k[p.i], p.hi ? 'aboveBar' : 'belowBar', /HH|HL/.test(p.t) ? '#3fb950' : '#ff7b72', 'circle', p.t));
+  let trend = null, lastH = null, lastL = null, hb = false, lb = false, hi = 0, li = 0; const ev = [];
+  for (let j = 0; j < k.length; j++) {
+    while (hi < hs.length && hs[hi] + L <= j) { lastH = hs[hi++]; hb = false; }
+    while (li < ls.length && ls[li] + L <= j) { lastL = ls[li++]; lb = false; }
+    if (lastH != null && !hb && k[j].close > k[lastH].high) { ev.push({j, from:lastH, up:true, t:trend === 'down' ? 'CHoCH' : 'BOS', p:k[lastH].high}); trend = 'up'; hb = true; }
+    else if (lastL != null && !lb && k[j].close < k[lastL].low) { ev.push({j, from:lastL, up:false, t:trend === 'up' ? 'CHoCH' : 'BOS', p:k[lastL].low}); trend = 'down'; lb = true; }
+  }
+  ev.slice(-6).forEach(e => { const col = e.up ? '#3fb950' : '#ff7b72'; mSeg([{time:tt(k[e.from]), value:e.p}, {time:tt(k[e.j]), value:e.p}], col, e.t === 'CHoCH' ? 0 : 2); mMark(k[e.j], e.up ? 'belowBar' : 'aboveBar', col, e.up ? 'arrowUp' : 'arrowDown', e.t); });
+  if (lastH != null && !hb) mLine(k[lastH].high, '#3fb950', trend === 'down' ? 'Virar p/ alta' : 'Topo a romper');
+  if (lastL != null && !lb) mLine(k[lastL].low, '#ff7b72', trend === 'up' ? 'Virar p/ baixa' : 'Fundo a perder');
+  const last = ev[ev.length - 1], price = k[k.length - 1].close;
+  const head = trend === 'up' ? 'Tendência de alta: topos e fundos subindo.' : trend === 'down' ? 'Tendência de baixa: topos e fundos descendo.' : 'Sem tendência definida ainda.';
+  const items = [];
+  if (last) items.push(`Último evento: ${last.t === 'CHoCH' ? 'mudança de caráter (CHoCH)' : 'rompimento de estrutura (BOS)'} ${last.up ? 'para cima' : 'para baixo'} em ${fmtWhen(k[last.j].time)}, no nível ${px(last.p)}.`);
+  if (trend === 'down' && lastH != null && !hb) items.push(`Para virar para alta, precisa fechar acima de ${px(k[lastH].high)}, o último topo mais baixo (${pct(chgOf(k[lastH].high, price), 1)} do preço atual).`);
+  if (trend === 'up' && lastL != null && !lb) items.push(`A alta perde força se fechar abaixo de ${px(k[lastL].low)}, o último fundo mais alto (${pct(chgOf(k[lastL].low, price), 1)}).`);
+  items.push('Marcas no gráfico: HH topo mais alto, HL fundo mais alto, LH topo mais baixo, LL fundo mais baixo. BOS segue a tendência; CHoCH é a primeira quebra contra ela.');
+  return {title:'Estrutura de mercado', head, items};
+}
+
+function modelDV(k) {
+  const L = 5, r = rsi(k.map(x => x.close), st.dvP), {hs, ls} = pivots(k, L), found = [];
+  for (let n = 1; n < ls.length; n++) { const a = ls[n-1], b = ls[n]; if (b - a > 80 || r[a] == null) continue; if (k[b].low < k[a].low*0.997 && r[b] > r[a] + 3) found.push({a, b, up:true, live:false}); }
+  for (let n = 1; n < hs.length; n++) { const a = hs[n-1], b = hs[n]; if (b - a > 80 || r[a] == null) continue; if (k[b].high > k[a].high*1.003 && r[b] < r[a] - 3) found.push({a, b, up:false, live:false}); }
+  const n = k.length, tail = Array.from({length:L}, (_, i) => n - L + i).filter(i => i > 0);
+  const lowTail = tail.reduce((m, i) => k[i].low < k[m].low ? i : m, tail[0]), highTail = tail.reduce((m, i) => k[i].high > k[m].high ? i : m, tail[0]);
+  const lastL = ls[ls.length - 1], lastH = hs[hs.length - 1];
+  if (lastL != null && lowTail - lastL > L && k[lowTail].low < k[lastL].low*0.997 && r[lowTail] > r[lastL] + 3) found.push({a:lastL, b:lowTail, up:true, live:true});
+  if (lastH != null && highTail - lastH > L && k[highTail].high > k[lastH].high*1.003 && r[highTail] < r[lastH] - 3) found.push({a:lastH, b:highTail, up:false, live:true});
+  found.sort((x, y) => x.b - y.b);
+  const show = found.slice(-5), rp = (st.inds.find(x => x.t === 'rsi' && x.p.p === st.dvP) || st.inds.find(x => x.t === 'rsi')), pane = rp && IS[rp.id] && IS[rp.id].ch;
+  show.forEach(d => { const col = d.up ? '#3fb950' : '#ff7b72', y = i => d.up ? k[i].low : k[i].high;
+    mSeg([{time:tt(k[d.a]), value:y(d.a)}, {time:tt(k[d.b]), value:y(d.b)}], col, d.live ? 2 : 0, 2);
+    if (pane && rp.p.p === st.dvP) mSeg([{time:tt(k[d.a]), value:r[d.a]}, {time:tt(k[d.b]), value:r[d.b]}], col, d.live ? 2 : 0, 2, pane);
+    mMark(k[d.b], d.up ? 'belowBar' : 'aboveBar', col, d.up ? 'arrowUp' : 'arrowDown', (d.up ? 'Div. alta' : 'Div. baixa') + (d.live ? '?' : '')); });
+  const items = show.slice().reverse().map(d => `${d.up ? 'De alta' : 'De baixa'}${d.live ? ', em formação (os próximos candles confirmam ou desfazem)' : ''}: ${fmtWhen(k[d.a].time)} a ${fmtWhen(k[d.b].time)}. Preço ${d.up ? 'fez fundo mais baixo' : 'fez topo mais alto'} (${px(d.up ? k[d.a].low : k[d.a].high)} para ${px(d.up ? k[d.b].low : k[d.b].high)}) e o RSI ${d.up ? 'subiu' : 'caiu'} de ${br(r[d.a].toFixed(0))} para ${br(r[d.b].toFixed(0))}.`);
+  const lastD = show[show.length - 1], fresh = lastD && n - 1 - lastD.b <= 15;
+  const head = !show.length ? 'Nenhuma divergência clara nos topos e fundos deste histórico.' : fresh ? (lastD.up ? 'Divergência de alta recente: a venda está perdendo força. É um sinal precoce, que pede confirmação por estrutura ou volume.' : 'Divergência de baixa recente: a compra está perdendo força.') : 'Sem divergência nos últimos candles; as marcadas são antigas.';
+  if (!pane || rp.p.p !== st.dvP) items.push(`Para ver as linhas também no RSI, adicione o RSI ${st.dvP} em Indicadores.`);
+  return {title:`Divergência de RSI ${st.dvP}`, head, items};
+}
+
+function modelAV(k) {
+  let a = 0;
+  if (st.avA === 'low') a = k.reduce((m, x, i) => x.low < k[m].low ? i : m, 0);
+  else if (st.avA === 'high') a = k.reduce((m, x, i) => x.high > k[m].high ? i : m, 0);
+  else if (st.avA === 'click') { if (!st.avT) return {err:'Toque num candle do gráfico para escolher a âncora.'}; a = k.findIndex(x => x.time >= st.avT); if (a < 0) return {err:'O candle escolhido não está no histórico deste tempo gráfico. Toque em outro.'}; }
+  let pv = 0, vv = 0, p2 = 0; const v = [], up = [], dn = [];
+  k.forEach((x, i) => { if (i < a) { v.push(null); up.push(null); dn.push(null); return; } const tp = (x.high + x.low + x.close)/3, w = x.vol || 0; pv += tp*w; vv += w; p2 += tp*tp*w;
+    const m = vv > 0 ? pv/vv : tp, sd = vv > 0 ? Math.sqrt(Math.max(0, p2/vv - m*m)) : 0; v.push(m); up.push(m + sd); dn.push(m - sd); });
+  const ser = arr => k.map((x, i) => arr[i] == null ? {time:tt(x)} : {time:tt(x), value:arr[i]});
+  mSeg(ser(v), '#ffa657', 0, 2); mSeg(ser(up), 'rgba(255,166,87,.5)', 2); mSeg(ser(dn), 'rgba(255,166,87,.5)', 2);
+  mMark(k[a], 'belowBar', '#ffa657', 'square', 'Âncora VWAP');
+  const price = k[k.length - 1].close, w = v[v.length - 1], d = br((Math.abs(chgOf(price, w))*100).toFixed(1)) + '%';
+  const head = price >= w ? `Preço ${d} acima do VWAP ancorado (${px(w)}): em média, quem comprou desde a âncora está no lucro.` : `Preço ${d} abaixo do VWAP ancorado (${px(w)}): em média, quem comprou desde a âncora está no prejuízo, e altas tendem a encontrar venda perto da linha.`;
+  return {title:'VWAP ancorado', head, items:[`Âncora em ${fmtWhen(k[a].time)}.`, `Faixas tracejadas: um desvio acima (${px(up[up.length - 1])}) e abaixo (${px(dn[dn.length - 1])}).`, 'Retomar e segurar acima da linha mostra que os compradores voltaram a ter o controle desde aquele ponto.']};
+}
+
+function modelFIB(k) {
+  const N = Math.min(st.fibN, k.length), s = k.length - N; let h = s, l = s;
+  for (let i = s; i < k.length; i++) { if (k[i].high > k[h].high) h = i; if (k[i].low < k[l].low) l = i; }
+  const H = k[h].high, Lo = k[l].low, R = H - Lo; if (!(R > 0)) return {err:'Movimento sem amplitude nesse trecho.'};
+  const down = l > h, lv = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1], cols = ['#8b949e','#79c0ff','#58a6ff','#d2a8ff','#f0b90b','#ffa657','#8b949e'];
+  const at = f => down ? Lo + R*f : H - R*f, price = k[k.length - 1].close;
+  lv.forEach((f, i) => mLine(at(f), cols[i], 'Fib ' + br((f*100).toFixed(1)) + '%', f === 0.618 ? 0 : 2));
+  const ext = down ? Lo - R*0.618 : H + R*0.618; mLine(ext, '#3fb950', 'Ext 161,8%');
+  mMark(k[down ? h : l], down ? 'aboveBar' : 'belowBar', '#8b949e', 'square', 'Início');
+  mMark(k[down ? l : h], down ? 'belowBar' : 'aboveBar', '#8b949e', 'square', 'Fim');
+  const nearest = lv.reduce((m, f) => Math.abs(at(f) - price) < Math.abs(at(m) - price) ? f : m, 0);
+  const head = down ? `Último movimento foi de queda (${px(H)} para ${px(Lo)}, ${pct(chgOf(Lo, H), 1)}). As linhas mostram até onde uma recuperação costuma voltar antes de nova queda.` : `Último movimento foi de alta (${px(Lo)} para ${px(H)}, ${pct(chgOf(H, Lo), 1)}). As linhas mostram onde uma correção costuma achar suporte.`;
+  return {title:'Fibonacci do último movimento', head, items:[`O preço está mais perto do nível de ${br((nearest*100).toFixed(1))}% (${px(at(nearest))}).`, `A zona de 50% a 61,8% (${px(Math.min(at(0.5), at(0.618)))} a ${px(Math.max(at(0.5), at(0.618)))}) é a mais observada. A extensão de 161,8% fica em ${px(ext)}.`, `Movimento medido nos últimos ${N} candles.`]};
+}
+
+function drawModels() {
+  if (!chart || !cs) return;
+  modelsClear(); wykClear();
+  const k = D.candles, out = [];
+  st.wyk = !!st.mdl.wyk;
+  $('wykNBox').hidden = !st.wyk;
+  if (k.length > 30) {
+    if (st.wyk) { try { drawWyckoff(); } catch (e) { $('wyk').innerHTML = '<div class="dim">Não deu para calcular o Wyckoff neste histórico.</div>'; } } else $('wyk').hidden = true;
+    [['ms', modelMS], ['dv', modelDV], ['av', modelAV], ['fib', modelFIB]].forEach(([key, f]) => { if (!st.mdl[key]) return; let r; try { r = f(k); } catch (e) { r = {err:'Não deu para calcular com este histórico.'}; }
+      const m = MODELS.find(x => x.k === key); out.push(r.err ? `<div class="mbox"><h3>${esc(m.name)}</h3><div class="dim">${esc(r.err)}</div></div>` : `<div class="mbox"><h3>${esc(r.title)} · ${esc(st.sym)} · ${st.tf}</h3><div><b>${r.head}</b></div><ul>${r.items.map(i => `<li>${i}</li>`).join('')}</ul></div>`); });
+  } else $('wyk').hidden = true;
+  try { cs.setMarkers(M.markers.sort((a, b) => a.time - b.time)); } catch (e) {}
+  $('mdl').innerHTML = out.join(''); $('mdl').hidden = !out.length;
+  mdlCount();
+}
+function openPop(w) { closePops(); POP[w] = true; $(w + 'Pop').hidden = false; $(w + 'Btn').classList.add('open'); if (w === 'ind') drawIndPop(); else drawMdlPop(); }
+function closePops() { ['ind', 'mdl'].forEach(w => { POP[w] = false; $(w + 'Pop').hidden = true; $(w + 'Btn').classList.remove('open'); }); }
+$('indBtn').addEventListener('click', () => POP.ind ? closePops() : openPop('ind'));
+$('mdlBtn').addEventListener('click', () => POP.mdl ? closePops() : openPop('mdl'));
+$('indPop').addEventListener('click', onIndClick); $('indChips').addEventListener('click', onIndClick);
+$('indPop').addEventListener('change', onIndInput);
+$('mdlPop').addEventListener('click', e => { if (e.target.closest('button[data-close]')) closePops(); });
+$('mdlPop').addEventListener('change', onMdlChange);
+document.addEventListener('click', e => { if (!POP.ind && !POP.mdl) return; const path = e.composedPath ? e.composedPath() : []; if (['indPop','mdlPop','indBtn','mdlBtn','indChips'].some(id => path.includes($(id)))) return; closePops(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePops(); });
+
+indChips(); mdlCount();
 
 function loadAll(keep) { loadCandles(keep); loadRows(); loadExtras(); loadFundHist(); }
 

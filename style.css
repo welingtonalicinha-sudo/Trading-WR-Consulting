@@ -24,7 +24,38 @@ section[data-pane].show{display:block}
 .seg button{padding:6px 9px}
 #chartWrap{position:relative}
 #chart{height:48vh;min-height:280px}
-#rsi{height:110px;border-top:1px solid var(--line)}
+#osc .pane{position:relative;height:110px;border-top:1px solid var(--line)}
+#osc .pch{height:100%}
+#osc .plabel{position:absolute;left:8px;top:3px;z-index:3;font-size:12px;pointer-events:none}
+.ichips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}
+.ichip{display:inline-flex;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.ichip button{background:none;border:0;min-height:32px;padding:3px 8px;font-size:13px;color:var(--ink)}
+.ichip button:hover{background:#1f2631}
+.ichip button+button{color:var(--muted);border-left:1px solid var(--line);font-size:16px;padding:3px 9px}
+.ichip i,.plist i.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:middle}
+.popWrap{position:relative}
+button.open{border-color:var(--acc);color:var(--acc)}
+.pop{position:absolute;left:0;top:44px;z-index:25;width:min(460px,94vw);max-height:72vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.pop[hidden]{display:none}
+.popHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.pop h4{margin:10px 0 4px;font-size:13px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.plist{list-style:none;margin:0;padding:0}
+.plist li{border-top:1px solid var(--line);padding:7px 0}
+.plist li:first-child{border-top:0}
+.prow{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.prow button{min-height:34px;padding:4px 10px;margin-left:4px}
+button.padd{width:100%;text-align:left;background:none;border:0;min-height:40px;padding:4px 2px;color:var(--ink)}
+button.padd:hover{background:#1f2631}
+.icfg{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:6px;padding:8px;background:var(--bg);border-radius:8px}
+.icfg input[type=number]{width:5.5em}
+.icfg input[type=color]{width:44px;height:32px;padding:0;border:0;background:none}
+.icfg select{max-width:100%}
+.mrow{display:flex;align-items:center;gap:8px;min-height:36px;cursor:pointer}
+.mrow input{width:20px;height:20px}
+#mdl .mbox{background:var(--panel);border-radius:10px;padding:10px 14px;margin:10px 0}
+#mdl h3{font-size:15px;margin:0 0 6px}
+#mdl ul{margin:4px 0;padding-left:18px}
+#mdl li{margin:3px 0}
 #fchart{height:200px}
 #legend{position:absolute;left:8px;top:6px;z-index:3;font-size:13px;color:var(--muted);pointer-events:none}
 #legend b{color:var(--ink)}
@@ -103,6 +134,8 @@ button.star{min-height:32px}
   nav button.on{box-shadow:inset 0 -3px 0 var(--acc)}
   main{padding:6px 10px 48px}
   #chart{height:42vh}
+  #osc .pane{height:95px}
+  .pop{position:fixed;left:3vw;right:3vw;top:10vh;width:auto;max-height:80vh}
   header{position:static}
   nav{top:0}
 }
