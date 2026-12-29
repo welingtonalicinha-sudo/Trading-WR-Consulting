@@ -15,13 +15,13 @@ mkdirSync('out', { recursive: true });
 
 let prev = null;
 try { const r = await fetch(RAW + '?t=' + Date.now()); if (r.ok) prev = await r.json(); } catch (e) {}
-if (prev && prev.v === 2 && prev.coins && Object.keys(prev.coins).length && Date.now() - prev.at < 55 * 60e3) {
+if (prev && prev.v === 3 && prev.coins && Object.keys(prev.coins).length && Date.now() - prev.at < 55 * 60e3) {
   writeFileSync('out/cmc.json', JSON.stringify(prev));
   console.log('cmc.json reaproveitado, de', new Date(prev.at).toISOString());
   process.exit(0);
 }
 
-const out = { v: 2, at: Date.now(), src: 'CoinMarketCap', debug: {}, fields: ['id', 'slug', 'name', 'rank', 'first', 'chain', 'addr', 'mcap', 'fdv', 'circ', 'total', 'max', 'vol', 'added', 'pairs'], coins: {}, errors: [] };
+const out = { v: 3, at: Date.now(), src: 'CoinMarketCap', debug: {}, fields: ['id', 'slug', 'name', 'rank', 'first', 'chain', 'addr', 'mcap', 'fdv', 'circ', 'total', 'max', 'vol', 'added', 'pairs'], coins: {}, errors: [] };
 const byId = new Map();
 
 try {
@@ -53,6 +53,17 @@ for (const start of [1, 5001]) {
     console.log('listing', start, list.length);
     if (list.length < 5000) break;
   } catch (e) { out.errors.push('listing ' + start + ': ' + e.message); break; }
+}
+
+
+/* diagnóstico: o que a página de um token do CMC traz de social */
+out.debug.probe = {};
+for (const [k, u] of [['detail', 'https://api.coinmarketcap.com/data-api/v3/cryptocurrency/detail?id=42642'],
+  ['vote', 'https://api.coinmarketcap.com/data-api/v3/cryptocurrency/vote/count?id=42642'],
+  ['gravityVote', 'https://api.coinmarketcap.com/gravity/v4/gravity/vote/query-vote?cryptoId=42642'],
+  ['sentiment', 'https://api.coinmarketcap.com/data-api/v3/sentiment/crypto?id=42642']]) {
+  try { const r = await fetch(u, { headers: H }); const t = await r.text(); out.debug.probe[k] = { st: r.status, body: t.slice(0, 2500) }; }
+  catch (e) { out.debug.probe[k] = { err: e.message }; }
 }
 
 for (const o of byId.values()) {
