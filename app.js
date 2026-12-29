@@ -1567,7 +1567,7 @@ const GP_CHAIN = {'ethereum':'1','binance-smart-chain':'56','polygon-pos':'137',
 const CHAIN_NAME = {'ethereum':'Ethereum','binance-smart-chain':'BNB Chain','polygon-pos':'Polygon','arbitrum-one':'Arbitrum','base':'Base','optimistic-ethereum':'Optimism','avalanche':'Avalanche','fantom':'Fantom','linea':'Linea','zksync':'zkSync','scroll':'Scroll','mantle':'Mantle','blast':'Blast','sonic':'Sonic','berachain':'Berachain','solana':'Solana'};
 const BURN = /^0x0{30,}(dead)?$|^0x0{24}dead|dead$/i;
 async function loadEval(force) {
-  const b = st.sym, key = 'ev1-' + b;
+  const b = st.sym, key = 'ev2-' + b;
   try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (!force && c && Date.now() - c.at < 30*60e3) { D.eval = c; render(); return; } } catch (e) {}
   if (D.eval && D.eval.loading && D.eval.sym === b) return;
   D.eval = {loading:true, sym:b}; render();
@@ -1598,14 +1598,16 @@ async function loadEval(force) {
   if (out.addr && GP_CHAIN[out.chain]) {
     const c = GP_CHAIN[out.chain], a = c === 'solana' ? out.addr : out.addr.toLowerCase();
     const url = c === 'solana' ? `https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=${encodeURIComponent(a)}` : `https://api.gopluslabs.io/api/v1/token_security/${c}?contract_addresses=${encodeURIComponent(a)}`;
-    try { const g = await getJSON(url, 15000); const r = g.result && (g.result[a] || g.result[out.addr] || Object.values(g.result)[0]); if (r) out.gp = slimGP(r, c === 'solana'); else out.errs.gp = 'sem dados para este contrato'; }
+    try { const g = await getJSON(url, 15000); const r = g.result && (g.result[a] || g.result[out.addr] || Object.values(g.result)[0]); if (r) { out.gp = slimGP(r, c === 'solana'); out.gpOk = true; } else out.errs.gp = 'respondeu, mas sem dados para este contrato'; }
     catch (e) { out.errs.gp = e.message; }
   }
   if (out.addr) {
     try { const d = await getJSON(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(out.addr)}`);
       const ps = (d.pairs || []).filter(p => p && p.liquidity); out.dex = {n:ps.length, liq:sum(ps.map(p => num(p.liquidity.usd))), vol:sum(ps.map(p => num(p.volume && p.volume.h24))),
         buys:sum(ps.map(p => p.txns && p.txns.h24 && p.txns.h24.buys)), sells:sum(ps.map(p => p.txns && p.txns.h24 && p.txns.h24.sells)), created:Math.min(...ps.map(p => p.pairCreatedAt || Infinity)),
-        top:ps.sort((x, y) => num(y.liquidity.usd) - num(x.liquidity.usd)).slice(0, 3).map(p => ({dex:p.dexId, chain:p.chainId, liq:num(p.liquidity.usd)}))}; }
+        pools:ps.sort((x, y) => num(y.liquidity.usd) - num(x.liquidity.usd)).slice(0, 6).map(p => ({addr:p.pairAddress || '', dex:p.dexId, chain:p.chainId, quote:p.quoteToken && p.quoteToken.symbol, liq:num(p.liquidity.usd), vol:num(p.volume && p.volume.h24),
+          buys:num(p.txns && p.txns.h24 && p.txns.h24.buys), sells:num(p.txns && p.txns.h24 && p.txns.h24.sells), created:p.pairCreatedAt || null, labels:p.labels || []}))};
+      out.dexOk = true; }
     catch (e) { out.errs.dex = e.message; }
   }
   try { localStorage.setItem(key, JSON.stringify(out)); } catch (e) {}
@@ -1614,7 +1616,9 @@ async function loadEval(force) {
 function slimGP(r, sol) {
   const f = v => v === '1' || v === 1 || v === true || (v && v.status === '1');
   const holders = (r.holders || []).map(h => ({a:h.address || h.account || '', p:num(h.percent), tag:h.tag || '', c:f(h.is_contract), lock:f(h.is_locked)}));
-  return {sol, holders, count:num(r.holder_count), honeypot:f(r.is_honeypot), mint:f(r.is_mintable) || f(r.mintable), proxy:f(r.is_proxy), pause:f(r.transfer_pausable), black:f(r.is_blacklisted),
+  const lp = (r.lp_holders || []).map(h => ({a:h.address || '', p:num(h.percent), tag:h.tag || '', lock:f(h.is_locked)}));
+  const pairs = (r.dex || []).map(d => ({name:d.name || '', pair:d.pair || '', liq:num(d.liquidity)}));
+  return {sol, holders, lp, pairs, count:num(r.holder_count), honeypot:f(r.is_honeypot), mint:f(r.is_mintable) || f(r.mintable), proxy:f(r.is_proxy), pause:f(r.transfer_pausable), black:f(r.is_blacklisted),
     owBal:f(r.owner_change_balance) || f(r.balance_mutable_authority), freeze:f(r.freezable), buyTax:num(r.buy_tax), sellTax:num(r.sell_tax), creator:num(r.creator_percent), owner:num(r.owner_percent)};
 }
 const V = {ok:['Aprovado','pos'], att:['Atenção','warnc'], bad:['Reprovado','neg'], na:['Sem dado','dim'], nv:['Não verificado','dim'], info:['Informativo','dim']};
@@ -1628,9 +1632,9 @@ function evalItems(T) {
   add(1, 'Oferta circulante / máxima', E.circ ? `${usdN(E.circ)} de ${E.max ? usdN(E.max) : E.total ? usdN(E.total) + ' (total)' : 'sem máximo'}` : '—', 'informativo', 'info', 'CoinGecko');
   add(1, 'Valor de mercado e FDV', E.mcap ? `${usd(E.mcap)} · FDV ${usd(E.fdv)}` : '—', 'compare com projetos do mesmo setor', 'info', 'CoinGecko');
   add(1, 'Desbloqueio nos próximos 30 dias', 'não verificado', 'bom abaixo de 2% da oferta circulante; alerta acima de 5%', 'nv', 'Sem fonte grátis no navegador. Confira no Tokenomist ou no CryptoRank, ou peça no chat.');
-  const G = E.gp, hs = G ? G.holders.filter(h => !h.lock && !h.tag && !BURN.test(h.a)) : [];
+  const G = E.gp, pools = poolSet(E), hs = G ? G.holders.filter(h => !h.lock && !h.tag && !BURN.test(h.a) && !pools.has(h.a.toLowerCase())) : [];
   const top10 = G && G.holders.length ? sum(hs.slice(0, 10).map(h => h.p)) : null;
-  add(1, '10 maiores carteiras (sem corretoras, travadas e queima)', top10 == null ? '—' : p0(top10) + (G.count ? ` · ${G.count.toLocaleString('pt-BR')} carteiras no total` : ''), 'bom abaixo de 30%; alerta acima de 50%', lv(top10, 0.3, 0.5), G ? 'GoPlus (' + (CHAIN_NAME[E.chain] || E.chain) + ')' : E.native ? 'Moeda de rede própria: sem contrato para consultar' : E.addr ? 'GoPlus não respondeu' + (E.errs && E.errs.gp ? ' (' + E.errs.gp + ')' : '') : 'Sem contrato no CoinGecko');
+  add(1, '10 maiores carteiras (sem corretoras, pools, travadas e queima)', top10 == null ? '—' : p0(top10) + (G.count ? ` · ${G.count.toLocaleString('pt-BR')} carteiras no total` : ''), 'bom abaixo de 30%; alerta acima de 50%', lv(top10, 0.3, 0.5), G ? 'GoPlus (' + (CHAIN_NAME[E.chain] || E.chain) + ')' : E.native ? 'Moeda de rede própria: sem contrato para consultar' : E.addr ? 'GoPlus não respondeu' + (E.errs && E.errs.gp ? ' (' + E.errs.gp + ')' : '') : 'Sem contrato no CoinGecko');
   // Bloco 2: liquidez
   const L = T.L.filter(r => r.spot && r.spot.vol).sort((a, z) => z.spot.vol - a.spot.vol), big = L[0];
   const sp = big ? spreadOf(big.spot.bid, big.spot.ask) : null;
@@ -1643,7 +1647,14 @@ function evalItems(T) {
   add(2, 'Profundidade ±2% na maior corretora', dep == null || !isFinite(dep) ? '—' : usd(dep) + ' na ' + m0.ex, 'bom acima de US$ 200 mil; alerta abaixo de US$ 50 mil', dep == null || !isFinite(dep) ? 'na' : lv(dep, 200e3, 50e3, false), E.errs && E.errs.markets ? 'CoinGecko não respondeu' : 'CoinGecko (mercados)');
   const tv = T.sv + T.pv, mx = T.L.find(r => r.ex === 'MEXC'), ms = tv && mx ? (((mx.spot && mx.spot.vol) || 0) + ((mx.perp && mx.perp.vol) || 0))/tv : null;
   add(2, 'Participação da MEXC no volume', ms == null ? '—' : p0(ms), 'abaixo de 2%: o gráfico da MEXC só copia as outras', ms == null ? 'na' : ms < 0.02 ? 'att' : 'ok', 'Corretoras (ao vivo)');
-  if (E.dex) add(2, 'Liquidez em DEX', E.dex.n ? `${usd(E.dex.liq)} em ${E.dex.n} pool${E.dex.n === 1 ? '' : 's'}` : 'sem pools', 'informativo', 'info', 'DexScreener');
+  if (E.dex) {
+    add(2, 'Liquidez em DEX', E.dex.n ? `${usd(E.dex.liq)} em ${E.dex.n} pool${E.dex.n === 1 ? '' : 's'}` : 'sem pools', 'bom acima de US$ 200 mil; alerta abaixo de US$ 50 mil', E.dex.n ? lv(E.dex.liq, 200e3, 50e3, false) : 'na', 'DexScreener');
+    const cex = T.sv + T.pv, share = E.dex.vol && cex ? E.dex.vol/(E.dex.vol + cex) : null;
+    add(2, 'DEX contra corretoras', share == null ? '—' : `DEX tem ${p0(share)} do volume 24h (${usd(E.dex.vol)} contra ${usd(cex)} nas corretoras); a liquidez da DEX é ${E.dex.liq && cex ? br((E.dex.liq/cex*100).toFixed(1)) + '%' : '—'} do volume das corretoras`, 'informativo: mostra se o preço se forma na DEX ou nas corretoras', 'info', 'DexScreener + corretoras');
+  }
+  if (G && G.lp && G.lp.length) { const lk = sum(G.lp.filter(h => h.lock || BURN.test(h.a)).map(h => h.p));
+    add(2, 'Liquidez da pool travada ou queimada', p0(lk) + ' dos tokens de LP', 'bom acima de 90%; alerta abaixo de 50% (a equipe pode tirar a liquidez)', lv(lk, 0.9, 0.5, false), 'GoPlus (donos do LP)'); }
+  else if (G) add(2, 'Liquidez da pool travada ou queimada', 'não informado', 'pools do tipo V3 e Solana nem sempre mostram isso', 'nv', 'GoPlus');
   // Bloco 3: derivativos
   add(3, 'Funding médio (por cobrança)', T.wf == null ? '—' : pct(T.wf, 4), 'neutro entre -0,01% e +0,01%; alerta além de ±0,1%', T.wf == null ? 'na' : Math.abs(T.wf) > 0.001 ? 'bad' : Math.abs(T.wf) > 0.0003 ? 'att' : 'ok', 'Corretoras (ao vivo)');
   const om = E.mcap && T.oi ? T.oi/E.mcap : null;
@@ -1669,6 +1680,9 @@ function evalItems(T) {
   return items;
 }
 const usdN = v => v == null ? '—' : br(v >= 1e9 ? (v/1e9).toFixed(2) + ' bi' : v >= 1e6 ? (v/1e6).toFixed(2) + ' mi' : v >= 1e3 ? (v/1e3).toFixed(1) + ' mil' : v.toFixed(0));
+function poolSet(E) {
+  const s = new Set(); (E.dex && E.dex.pools || []).forEach(p => p.addr && s.add(p.addr.toLowerCase())); (E.gp && E.gp.pairs || []).forEach(p => p.pair && s.add(p.pair.toLowerCase())); return s;
+}
 function evalVerdict(items) {
   const c = {ok:0, att:0, bad:0, na:0}; items.forEach(i => { if (i.v === 'nv') c.na++; else if (i.v !== 'info') c[i.v]++; });
   const v = c.bad >= 2 ? 'bad' : c.bad || c.att >= 3 ? 'att' : c.ok >= 3 ? 'ok' : 'na';
@@ -1685,13 +1699,15 @@ function drawEval(T) {
   mini.innerHTML = `<div class="evMini"><b class="${V[Vd.v][1]}">${head}</b>: ${esc(why)}${Vd.c.na ? Vd.c.na + ' itens sem dado ou não verificados. ' : ''}<button class="link" data-tab="aval">Ver avaliação completa</button></div>`;
   const blk = ['', 'Tokenomics: quanto vale e quanto ainda vai entrar', 'Liquidez e volume: onde o preço se forma', 'Derivativos: o que os alavancados estão fazendo', 'Contrato e carteiras', 'Idade, histórico e notícias'];
   const rows = n => items.filter(i => i.blk === n).map(i => `<tr><td class="name">${esc(i.name)}</td><td>${esc(i.val)}</td><td><span class="badge ${V[i.v][1]}">${V[i.v][0]}</span></td><td class="dim">${esc(i.ref)}</td><td class="dim">${esc(i.src)}</td></tr>`).join('');
-  const G = E.gp, hl = G && G.holders.length ? `<h3>10 maiores carteiras</h3><div class="tbl"><table><thead><tr><th class="name">Carteira</th><th>% da oferta</th><th>Tipo</th></tr></thead><tbody>${G.holders.slice(0, 10).map(h => `<tr><td class="name mono">${esc(h.a.slice(0, 6) + '…' + h.a.slice(-4))}</td><td>${br(((h.p || 0)*100).toFixed(2))}%</td><td class="dim">${esc(h.tag || (h.lock ? 'travada' : BURN.test(h.a) ? 'queima' : h.c ? 'contrato' : 'carteira'))}</td></tr>`).join('')}</tbody></table></div><div class="note">Carteiras com nome (corretoras), travadas e de queima ficam fora da soma dos 10 maiores. Contratos sem nome podem ser pools de liquidez ou cofres da equipe.</div>` : '';
+  const G = E.gp, hl = G && G.holders.length ? `<h3>10 maiores carteiras</h3><div class="tbl"><table><thead><tr><th class="name">Carteira</th><th>% da oferta</th><th>Tipo</th></tr></thead><tbody>${G.holders.slice(0, 10).map(h => `<tr><td class="name mono">${esc(h.a.slice(0, 6) + '…' + h.a.slice(-4))}</td><td>${br(((h.p || 0)*100).toFixed(2))}%</td><td class="dim">${esc(poolSet(E).has(h.a.toLowerCase()) ? 'pool de liquidez (DEX)' : h.tag || (h.lock ? 'travada' : BURN.test(h.a) ? 'queima' : h.c ? 'contrato' : 'carteira'))}</td></tr>`).join('')}</tbody></table></div><div class="note">Pools de liquidez das DEX (cruzadas com o DexScreener e o GoPlus), carteiras com nome (corretoras), travadas e de queima ficam fora da soma dos 10 maiores. Contratos sem nome que não são pool podem ser cofres da equipe.</div>` : '';
+  const pl = E.dex && E.dex.pools && E.dex.pools.length ? `<h3>Pools de liquidez (DexScreener)</h3><div class="tbl"><table><thead><tr><th class="name">Pool</th><th>Endereço</th><th>Liquidez</th><th>Volume 24h</th><th>Compras / vendas 24h</th><th>Idade</th></tr></thead><tbody>${E.dex.pools.map(p => `<tr><td class="name">${esc(p.dex + (p.labels.length ? ' ' + p.labels.join(' ') : '') + ' · ' + st.sym + '/' + (p.quote || '?'))}</td><td class="mono">${esc(p.addr.slice(0, 6) + '…' + p.addr.slice(-4))}</td><td>${usd(p.liq)}</td><td>${usd(p.vol)}</td><td>${p.buys != null ? p.buys.toLocaleString('pt-BR') + ' / ' + (p.sells || 0).toLocaleString('pt-BR') : '—'}</td><td>${p.created ? Math.floor((Date.now() - p.created)/86400e3) + ' dias' : '—'}</td></tr>`).join('')}</tbody></table></div><div class="note">O DexScreener conta transações de compra e venda, não quantas carteiras diferentes compraram ou venderam.</div>` : '';
   const mk = E.markets && E.markets.length ? `<h3>Onde negocia (CoinGecko)</h3><div class="tbl"><table><thead><tr><th class="name">Corretora</th><th>Par</th><th>Volume 24h</th><th>Spread</th><th>+2%</th><th>−2%</th></tr></thead><tbody>${E.markets.map(m => `<tr><td class="name">${esc(m.ex || '')}</td><td>${esc(m.pair)}</td><td>${usd(m.vol)}</td><td>${m.spread != null ? br(m.spread.toFixed(2)) + '%' : '—'}</td><td>${usd(m.up)}</td><td>${usd(m.dn)}</td></tr>`).join('')}</tbody></table></div><div class="dim">${E.nMarkets || 0} mercados no total.</div>` : '';
   const errs = Object.entries(E.errs || {}).filter(([k]) => k !== 'gp' || E.addr).map(([k, m]) => ({cg:'CoinGecko', markets:'CoinGecko (mercados)', age:'CoinGecko (histórico)', gp:'GoPlus (contrato e carteiras)', dex:'DexScreener'}[k] + ': ' + m));
   box.innerHTML = `<div class="evHead"><div><b class="${V[Vd.v][1]}" style="font-size:20px">${head}</b> <span class="dim">· ${Vd.c.ok} aprovados, ${Vd.c.att} em atenção, ${Vd.c.bad} reprovados, ${Vd.c.na} sem dado ou não verificados</span></div><button id="evGo">Atualizar</button></div>` +
     `<div>${esc(why)}</div>` + (E.name ? `<div class="dim">${esc(E.name)}${E.cats && E.cats.length ? ' · ' + esc(E.cats.join(', ')) : ''}${E.chain ? ' · contrato na ' + esc(CHAIN_NAME[E.chain] || E.chain) : ''}${E.at ? ' · dados de ' + new Date(E.at).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : ''}</div>` : '') +
     [1, 2, 3, 4, 5].map(n => `<h3>${n}. ${blk[n]}</h3><div class="tbl"><table class="evt"><thead><tr><th class="name">Item</th><th>Valor</th><th>Veredito</th><th>Referência</th><th>Fonte</th></tr></thead><tbody>${rows(n)}</tbody></table></div>`).join('') +
-    hl + mk + (errs.length ? `<div class="note">Não respondeu agora: ${esc(errs.join(' · '))}.</div>` : '') +
+    `<div class="dim" style="margin-top:6px">Fontes lidas pelo seu navegador agora: ${[['CoinGecko', E.mcap != null], ['GoPlus', E.gpOk], ['DexScreener', E.dexOk]].map(([n, ok]) => `${n} <b class="${ok ? 'pos' : 'neg'}">${ok ? 'ok' : 'não respondeu'}</b>`).join(' · ')}</div>` +
+    hl + pl + mk + (errs.length ? `<div class="note">Não respondeu agora: ${esc(errs.join(' · '))}.</div>` : '') +
     `<div class="note">Referências do guia de treinamento. Desbloqueios, movimentações de baleias e notícias não têm fonte grátis que o navegador consiga ler: peça no chat. Material para estudo, não recomendação de compra ou venda.</div>`;
 }
 $('evBox').addEventListener('click', e => { if (e.target.closest('#evGo')) loadEval(true); });
