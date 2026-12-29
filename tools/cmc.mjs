@@ -15,18 +15,19 @@ mkdirSync('out', { recursive: true });
 
 let prev = null;
 try { const r = await fetch(RAW + '?t=' + Date.now()); if (r.ok) prev = await r.json(); } catch (e) {}
-if (prev && prev.coins && Object.keys(prev.coins).length && Date.now() - prev.at < 55 * 60e3) {
+if (prev && prev.v === 2 && prev.coins && Object.keys(prev.coins).length && Date.now() - prev.at < 55 * 60e3) {
   writeFileSync('out/cmc.json', JSON.stringify(prev));
   console.log('cmc.json reaproveitado, de', new Date(prev.at).toISOString());
   process.exit(0);
 }
 
-const out = { at: Date.now(), src: 'CoinMarketCap', fields: ['id', 'slug', 'name', 'rank', 'first', 'chain', 'addr', 'mcap', 'fdv', 'circ', 'total', 'max', 'vol', 'added', 'pairs'], coins: {}, errors: [] };
+const out = { v: 2, at: Date.now(), src: 'CoinMarketCap', debug: {}, fields: ['id', 'slug', 'name', 'rank', 'first', 'chain', 'addr', 'mcap', 'fdv', 'circ', 'total', 'max', 'vol', 'added', 'pairs'], coins: {}, errors: [] };
 const byId = new Map();
 
 try {
   const m = await get('https://api.coinmarketcap.com/data-api/v3/map/all?listing_status=active&start=1&limit=20000');
-  const list = (m.data && (m.data.cryptoCurrencyMap || m.data)) || [];
+  const list = (m.data && (m.data.cryptoCurrencyMap || m.data.cryptoCurrencyList || m.data)) || [];
+  out.debug.map = { keys: m.data ? Object.keys(m.data).slice(0, 8) : Object.keys(m).slice(0, 8), n: Array.isArray(list) ? list.length : -1, sample: Array.isArray(list) ? list[0] : null };
   for (const c of Array.isArray(list) ? list : []) {
     const p = c.platform || {};
     byId.set(c.id, { id: c.id, slug: c.slug, name: c.name, sym: String(c.symbol || '').toUpperCase(), rank: n(c.rank),
@@ -43,6 +44,8 @@ for (const start of [1, 5001]) {
     for (const c of list) {
       const q = (c.quotes || []).find((x) => x.name === 'USD') || (c.quotes || [])[0] || {};
       const o = byId.get(c.id) || { id: c.id, slug: c.slug, name: c.name, sym: String(c.symbol || '').toUpperCase() };
+      if (start === 1 && !out.debug.listing) out.debug.listing = Object.keys(c);
+      const pl = c.platform || {}; if (!o.addr && (pl.token_address || pl.tokenAddress)) { o.addr = pl.token_address || pl.tokenAddress; o.chain = pl.slug || pl.name || null; }
       Object.assign(o, { rank: n(c.cmcRank) ?? o.rank, mcap: n(q.marketCap) || n(q.selfReportedMarketCap), fdv: n(q.fullyDilluttedMarketCap) ?? n(q.fullyDilutedMarketCap),
         circ: n(c.circulatingSupply) || n(c.selfReportedCirculatingSupply), total: n(c.totalSupply), max: n(c.maxSupply), vol: n(q.volume24h), added: c.dateAdded || null, pairs: n(c.marketPairCount) });
       byId.set(c.id, o);
