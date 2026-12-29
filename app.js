@@ -958,22 +958,30 @@ function wyckoff(k, N, mode) {
     if (sos) ev.push(lps ? `Volta para testar a resistência (LPS) em ${fmtWhen(lps.time)}` : 'Volta para testar a resistência (LPS): ainda não houve');
     return {...common, early:spring, brk:sos, inv, T1, phase, broken, marks, ev};
   }
-  /* distribuição: BC, AR, ST, UTAD, SOW, LPSY */
-  const bc = (heavy.length ? heavy : firstPart).reduce((a, x) => x.high > a.high ? x : a);
-  const arWin = after(bc.time).slice(0, Math.max(5, Math.floor(N*0.35)));
+  /* distribuição: BC, AR, ST, UTAD, SOW, LPSY. O topo mais alto da faixa é sempre o BC ou o UTAD. */
+  const top = W.reduce((a, x) => x.high > a.high ? x : a);
+  let bc = (heavy.length ? heavy : firstPart).reduce((a, x) => x.high > a.high ? x : a), utadTop = null;
+  if (top !== bc) {
+    if (top.time > bc.time && top.high > bc.high*1.05 && W.some(x => x.time > top.time && x.close < bc.high)) utadTop = top;
+    else bc = top;
+  }
+  const Rd = utadTop ? bc.high : Math.min(R, bc.high);
+  const arWin = after(bc.time).filter(x => !utadTop || x.time < utadTop.time).slice(0, Math.max(5, Math.floor(N*0.35)));
   const ar = arWin.length ? arWin.reduce((a, x) => x.low < a.low ? x : a) : null;
-  const stt = ar ? after(ar.time).find(x => x.high >= R - 0.15*H && x.high <= bc.high*1.02 && (x.vol || 0) < medV) || null : null;
-  const utads = after(bc.time).filter(x => x.high > R && x.close < R);
-  const utad = utads.length ? utads[utads.length - 1] : null;
-  const sow = after((utad || stt || ar || bc).time).find(x => x.close < S && (x.vol || 0) >= 1.5*medV) || null;
-  const lpsy = sow ? after(sow.time).find(x => x.high >= S - 0.05*H && x.close < S + 0.15*H && (x.vol || 0) < medV) || null : null;
-  const inv = utads.length ? Math.max(...utads.map(x => x.high)) : Math.max(...W.map(x => x.high));
-  const logT = S - H <= 0.2*S, T1 = logT ? S*S/R : S - H;
+  const Sd = ar && ar.low < Rd ? ar.low : S, Hd = Rd - Sd;
+  if (!(Hd > 0)) return {err:'Não achei uma faixa de distribuição nesse trecho. Mude o número de candles.'};
+  const stt = ar ? after(ar.time).find(x => (!utadTop || x.time < utadTop.time) && x.high >= Rd - 0.15*Hd && x.high <= bc.high*1.02 && (x.vol || 0) < medV) || null : null;
+  const utads = after(bc.time).filter(x => x.high > Rd && x.close < Rd);
+  const utad = utadTop || (utads.length ? utads[utads.length - 1] : null);
+  const sow = after((utad || stt || ar || bc).time).find(x => x.close < Sd && (x.vol || 0) >= 1.5*medV) || null;
+  const lpsy = sow ? after(sow.time).find(x => x.high >= Sd - 0.05*Hd && x.close < Sd + 0.15*Hd && (x.vol || 0) < medV) || null : null;
+  const inv = top.high;
+  const logT = Sd - Hd <= 0.2*Sd, T1 = logT ? Sd*Sd/Rd : Sd - Hd;
   let phase, broken = false;
-  if (price > inv) { broken = true; phase = 'Cenário caiu: o preço fechou acima do topo que segurava a distribuição.'; }
-  else if (sow && price < S - 0.5*(S - T1)) phase = 'Fase E: o preço já saiu da faixa e está em tendência de baixa.';
+  if (price > inv) { broken = true; phase = 'Cenário caiu: o preço fechou acima do topo mais alto da faixa, que segurava a distribuição.'; }
+  else if (sow && price < Sd - 0.5*(Sd - T1)) phase = 'Fase E: o preço já saiu da faixa e está em tendência de baixa.';
   else if (sow) phase = lpsy ? 'Fase D: houve sinal de fraqueza (SOW) e o repique fraco (LPSY). O cenário espera a queda seguir até o alvo.' : 'Fase D: houve sinal de fraqueza (SOW), a perda do suporte com volume. Falta o repique fraco (LPSY) até perto do suporte perdido, e então a queda seguir.';
-  else if (utad && price < S) phase = 'Fase C para D: houve UTAD e o preço já está abaixo do suporte, mas sem volume forte. Um SOW com volume confirma; um repique fraco até o suporte seria o LPSY.';
+  else if (utad && price < Sd) phase = 'Fase C para D: houve UTAD e o preço já está abaixo do suporte, mas sem volume forte. Um SOW com volume confirma; um repique fraco até o suporte seria o LPSY.';
   else if (utad) phase = 'Fase C: houve UTAD, um rompimento falso do topo que voltou para dentro da faixa. Falta a perda do suporte com volume (SOW).';
   else phase = 'Fase B: o preço está construindo a faixa de distribuição. Ainda não houve UTAD nem perda do suporte.';
   const marks = [{x:bc, pos:'aboveBar', c:'#ef5350', s:'arrowDown', t:'BC'}];
@@ -982,14 +990,15 @@ function wyckoff(k, N, mode) {
   if (utad) marks.push({x:utad, pos:'aboveBar', c:'#f0b90b', s:'arrowDown', t:'UTAD'});
   if (sow) marks.push({x:sow, pos:'belowBar', c:'#ef5350', s:'arrowDown', t:'SOW'});
   if (lpsy) marks.push({x:lpsy, pos:'aboveBar', c:'#ff7b72', s:'circle', t:'LPSY'});
-  const ev = [`Clímax de compra (BC) em ${fmtWhen(bc.time)}, topo ${px(bc.high)}`,
+  const ev = [`Clímax de compra (BC) em ${fmtWhen(bc.time)}, topo ${px(bc.high)}${bc === top ? ', o topo mais alto da faixa' : ''}`,
     ar ? `Reação automática (AR) em ${fmtWhen(ar.time)}, fundo ${px(ar.low)}, que marca o suporte da faixa` : 'Reação automática (AR): ainda não houve',
     stt ? `Teste secundário (ST) em ${fmtWhen(stt.time)}: voltou perto do topo com volume baixo` : 'Teste secundário (ST) com volume baixo: não achei',
-    utad ? `UTAD em ${fmtWhen(utad.time)}: pavio até ${px(utad.high)} e fechamento de volta dentro da faixa` : 'UTAD (rompimento falso do topo): ainda não houve',
+    utad ? `UTAD em ${fmtWhen(utad.time)}: pavio até ${px(utad.high)}${utad === top ? ', o topo mais alto da faixa,' : ''} e volta para dentro da faixa` : 'UTAD (rompimento falso do topo): ainda não houve',
     sow ? `Sinal de fraqueza (SOW) em ${fmtWhen(sow.time)}: fechou abaixo do suporte com volume` : 'Sinal de fraqueza (SOW), perda do suporte com volume: ainda não houve'];
   if (sow) ev.push(lpsy ? `Repique fraco (LPSY) em ${fmtWhen(lpsy.time)}, com volume baixo` : 'Repique fraco (LPSY) até perto do suporte perdido: ainda não houve');
+  ev.push(`Invalidação no topo mais alto da faixa, ${px(top.high)} em ${fmtWhen(top.time)}.`);
   if (logT) ev.push('A altura da faixa é maior que o próprio suporte, então o alvo usa a mesma queda em porcentagem (escala log) em vez de suporte menos a altura.');
-  return {...common, early:utad, brk:sow, inv, T1, phase, broken, marks, ev};
+  return {...common, S:Sd, R:Rd, H:Hd, early:utad, brk:sow, inv, T1, phase, broken, marks, ev};
 }
 /* zonas: acumulação = compra no spring/teste (C) e na volta à resistência (D); distribuição = venda no UTAD (C) e no LPSY (D) */
 function wykEntryZones(W) {
@@ -1060,7 +1069,7 @@ function drawWyckoff() {
       pts.push([pts.length*n, Math.max(W.price, W.S + 0.08*W.H)]);
     }
     pts.push([pts.length*n + 2*n, W.T1]);
-    wykPath = chart.addLineSeries({color:'#f0b90b', lineWidth:2, lineStyle:2, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
+    wykPath = chart.addLineSeries({color:'#f0b90b', lineWidth:2, lineStyle:2, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false, autoscaleInfoProvider:() => null});
     wykPath.setData(pts.map(([i, v]) => ({time:tt(W.last) + i*step, value:v})));
     W.endT = tt(W.last) + pts[pts.length - 1][0]*step;
   }
@@ -1069,7 +1078,7 @@ function drawWyckoff() {
     const band = (lo, hi, from, to, solid) => {
       const z = chart.addBaselineSeries({baseValue:{type:'price', price:lo}, topLineColor:`rgba(${rgb},${solid ? .9 : .6})`, topFillColor1:`rgba(${rgb},${solid ? .28 : .12})`,
         topFillColor2:`rgba(${rgb},${solid ? .28 : .12})`, bottomLineColor:'rgba(0,0,0,0)', bottomFillColor1:'rgba(0,0,0,0)', bottomFillColor2:'rgba(0,0,0,0)',
-        lineWidth:1, lineStyle:solid ? 0 : 2, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
+        lineWidth:1, lineStyle:solid ? 0 : 2, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false, autoscaleInfoProvider:() => null});
       const lastT = tt(W.last), pts = D.candles.map(tt).filter(t => t >= from).map(t => ({time:t, value:hi}));
       for (let t = lastT + step; t <= to; t += step) pts.push({time:t, value:hi});
       if (pts.length < 2) pts.push({time:lastT + step, value:hi});
@@ -1258,7 +1267,7 @@ function drawMdlPop() {
 function mdlCount() { const n = MODELS.filter(m => st.mdl[m.k]).length; $('mdlBtn').textContent = 'Modelos' + (n ? ' · ' + n : ''); }
 function onMdlChange(e) {
   const el = e.target;
-  if (el.dataset.mdl) { st.mdl[el.dataset.mdl] = el.checked; if (el.dataset.mdl === 'wyk') st.wyk = el.checked; save(); drawMdlPop(); drawModels(); if (el.checked) chart.timeScale().fitContent(); return; }
+  if (el.dataset.mdl) { st.mdl[el.dataset.mdl] = el.checked; if (el.dataset.mdl === 'wyk') st.wyk = el.checked; save(); drawMdlPop(); drawModels(); return; }
   if (el.dataset.mset) { const k = el.dataset.mset; if (k === 'avA') st.avA = el.value; else { const lim = {msL:[2,20], dvP:[2,50], fibN:[20,500]}[k]; let v = Math.round(num(el.value) || st[k]); v = Math.max(lim[0], Math.min(lim[1], v)); st[k] = v; el.value = v; }
     save(); if (k === 'avA') drawMdlPop(); drawModels(); }
 }
@@ -1272,7 +1281,7 @@ function modelsClear() {
 }
 const tt = x => x.time + tz;
 const mLine = (price, color, title, style = 2) => M.lines.push(cs.createPriceLine({price, color, lineWidth:1, lineStyle:style, axisLabelVisible:true, title}));
-const mSeg = (pts, color, style = 0, w = 1, ch) => { const s = (ch || chart).addLineSeries(lineOpt(color, w, style)); s.setData(pts); if (ch) M.pane.push([ch, s]); else M.series.push(s); return s; };
+const mSeg = (pts, color, style = 0, w = 1, ch) => { const s = (ch || chart).addLineSeries({...lineOpt(color, w, style), autoscaleInfoProvider:() => null}); s.setData(pts); if (ch) M.pane.push([ch, s]); else M.series.push(s); return s; };
 const mMark = (x, position, color, shape, text) => M.markers.push({time:tt(x), position, color, shape, text});
 function pivots(k, L) {
   const hs = [], ls = [];
@@ -1363,6 +1372,7 @@ function modelFIB(k) {
 
 function drawModels() {
   if (!chart || !cs) return;
+  const vr = chart.timeScale().getVisibleLogicalRange();
   modelsClear(); wykClear();
   const k = D.candles, out = [];
   st.wyk = !!st.mdl.wyk;
@@ -1374,6 +1384,7 @@ function drawModels() {
   } else $('wyk').hidden = true;
   try { cs.setMarkers(M.markers.sort((a, b) => a.time - b.time)); } catch (e) {}
   $('mdl').innerHTML = out.join(''); $('mdl').hidden = !out.length;
+  if (vr) { try { chart.timeScale().setVisibleLogicalRange(vr); } catch (e) {} }
   mdlCount();
 }
 function openPop(w) { closePops(); POP[w] = true; $(w + 'Pop').hidden = false; $(w + 'Btn').classList.add('open'); if (w === 'ind') drawIndPop(); else drawMdlPop(); }
