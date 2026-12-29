@@ -142,3 +142,8 @@ button.star{min-height:32px}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 
 .warn{border-left:3px solid var(--acc);background:rgba(240,185,11,.08);padding:8px 10px;margin:8px 0;border-radius:6px}
+#posBox{background:var(--panel);border-radius:10px;padding:10px 14px;margin:10px 0}
+#posBox h3{font-size:15px;margin:0 0 6px}
+#posBox td button{min-height:32px;padding:2px 10px;margin-left:4px}
+.posForm label{display:flex;flex-direction:column;gap:3px}
+.posForm input[type=number]{width:9em}

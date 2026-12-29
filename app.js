@@ -277,6 +277,7 @@ function drawChart(keep) {
   cs.setData(k.map(x => ({time:t(x), open:x.open, high:x.high, low:x.low, close:x.close})));
   drawInds(k, t);
   try { drawModels(); } catch (e) {}
+  try { drawPositions(); } catch (e) {}
   if (!keep) chart.timeScale().fitContent();
   legend();
 }
@@ -1212,7 +1213,7 @@ function indChips() {
   $('indChips').innerHTML = st.inds.map(x => `<span class="ichip"><button data-ind-cfg="${x.id}" title="Configurar"><i style="background:${x.c ? esc(x.c) : 'var(--muted)'}"></i>${esc(indLabel(x))} <span aria-hidden="true">⚙</span></button><button data-ind-rm="${x.id}" aria-label="Remover ${esc(indLabel(x))}" title="Remover">×</button></span>`).join('');
   $('indBtn').textContent = 'Indicadores' + (st.inds.length ? ' · ' + st.inds.length : '');
 }
-const POP = {ind:false, mdl:false, cfg:null};
+const POP = {ind:false, mdl:false, pos:false, cfg:null};
 function drawIndPop() {
   const cfgRow = x => { const d = IND[x.t];
     const fields = d.params.map(q => q.opts ? `<label>${q.l} <select data-ind-p="${q.k}">${q.opts.map(([v, l]) => `<option value="${v}"${x.p[q.k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`
@@ -1388,16 +1389,87 @@ function drawModels() {
   if (vr) { try { chart.timeScale().setVisibleLogicalRange(vr); } catch (e) {} }
   mdlCount();
 }
-function openPop(w) { closePops(); POP[w] = true; $(w + 'Pop').hidden = false; $(w + 'Btn').classList.add('open'); if (w === 'ind') drawIndPop(); else drawMdlPop(); }
-function closePops() { ['ind', 'mdl'].forEach(w => { POP[w] = false; $(w + 'Pop').hidden = true; $(w + 'Btn').classList.remove('open'); }); }
+function openPop(w) { closePops(); POP[w] = true; $(w + 'Pop').hidden = false; $(w + 'Btn').classList.add('open'); if (w === 'ind') drawIndPop(); else if (w === 'pos') drawPosPop(); else drawMdlPop(); }
+function closePops() { ['ind', 'mdl', 'pos'].forEach(w => { POP[w] = false; $(w + 'Pop').hidden = true; $(w + 'Btn').classList.remove('open'); }); }
 $('indBtn').addEventListener('click', () => POP.ind ? closePops() : openPop('ind'));
 $('mdlBtn').addEventListener('click', () => POP.mdl ? closePops() : openPop('mdl'));
 $('indPop').addEventListener('click', onIndClick); $('indChips').addEventListener('click', onIndClick);
 $('indPop').addEventListener('change', onIndInput);
 $('mdlPop').addEventListener('click', e => { if (e.target.closest('button[data-close]')) closePops(); });
 $('mdlPop').addEventListener('change', onMdlChange);
-document.addEventListener('click', e => { if (!POP.ind && !POP.mdl) return; const path = e.composedPath ? e.composedPath() : []; if (['indPop','mdlPop','indBtn','mdlBtn','indChips'].some(id => path.includes($(id)))) return; closePops(); });
+document.addEventListener('click', e => { if (!POP.ind && !POP.mdl && !POP.pos) return; const path = e.composedPath ? e.composedPath() : []; if (['indPop','mdlPop','posPop','indBtn','mdlBtn','posBtn','indChips','posBox'].some(id => path.includes($(id)))) return; closePops(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closePops(); });
+
+/* ---------- entradas (anotação das posições, não envia ordem) ---------- */
+let POS = {};
+try { POS = JSON.parse(localStorage.getItem('pos') || '{}') || {}; } catch (e) { POS = {}; }
+const savePos = () => { try { localStorage.setItem('pos', JSON.stringify(POS)); } catch (e) {} };
+const myPos = () => POS[st.sym] || [];
+let posLines = [], posEdit = null;
+const liqOf = p => { if (p.mkt !== 'perp' || !(p.lev > 1)) return null; const m = 0.005; return p.side === 'short' ? p.entry*(1 + 1/p.lev - m) : p.entry*(1 - 1/p.lev + m); };
+const posName = p => p.mkt === 'spot' ? 'Spot' : `Futuro ${p.side === 'short' ? 'short' : 'long'} ${br(p.lev)}x`;
+const usd2 = v => v == null ? '—' : (v < 0 ? '-' : '') + 'US$ ' + br(Math.abs(v).toFixed(2));
+function posCalc(p, price) {
+  const size = p.amt*(p.mkt === 'perp' ? p.lev : 1), qty = size/p.entry, dir = p.mkt === 'perp' && p.side === 'short' ? -1 : 1;
+  const pl = price ? qty*(price - p.entry)*dir : null, liq = liqOf(p);
+  return {size, qty, pl, plPct:pl != null ? pl/p.amt : null, value:pl != null ? p.amt + pl : null, liq, liqDist:liq && price ? chgOf(liq, price) : null};
+}
+function drawPositions() {
+  if (!cs) return;
+  posLines.forEach(l => { try { cs.removePriceLine(l); } catch (e) {} }); posLines = [];
+  const list = myPos(), k = D.candles, price = k.length ? k[k.length - 1].close : null;
+  $('posBtn').textContent = 'Entrada' + (list.length ? ' · ' + list.length : '');
+  list.forEach(p => {
+    const short = p.mkt === 'perp' && p.side === 'short', c = posCalc(p, price);
+    posLines.push(cs.createPriceLine({price:p.entry, color:short ? '#ff7b72' : '#58a6ff', lineWidth:2, lineStyle:0, axisLabelVisible:true, title:'Entrada ' + (p.mkt === 'spot' ? 'spot' : (short ? 'short ' : 'long ') + br(p.lev) + 'x') + (c.plPct != null ? ' ' + pct(c.plPct, 1) : '')}));
+    if (c.liq) posLines.push(cs.createPriceLine({price:c.liq, color:'#ef5350', lineWidth:1, lineStyle:2, axisLabelVisible:true, title:'Liquidação aprox.'}));
+  });
+  if (!list.length) { $('posBox').hidden = true; $('posBox').innerHTML = ''; return; }
+  let tot = 0, totPl = 0;
+  const rows = list.map(p => { const c = posCalc(p, price); tot += p.amt; totPl += c.pl || 0;
+    return `<tr><td class="name">${esc(posName(p))}</td><td>${px(p.entry)}</td><td>${usd2(p.amt)}</td><td>${p.mkt === 'perp' ? usd2(c.size) : '—'}</td><td class="${cls(c.pl)}">${usd2(c.pl)}</td><td class="${cls(c.pl)}">${pct(c.plPct, 1)}</td>` +
+      `<td>${c.liq ? px(c.liq) + ' <span class="dim">(' + pct(c.liqDist, 1) + ')</span>' : '—'}</td><td class="nowrap"><button data-pos-edit="${p.id}">Editar</button><button data-pos-rm="${p.id}">Apagar</button></td></tr>`; }).join('');
+  $('posBox').hidden = false;
+  $('posBox').innerHTML = `<h3>Minhas entradas em ${esc(st.sym)}</h3>` +
+    `<div class="kpis">${kpi('Aporte total', usd2(tot))}${kpi('Preço atual', px(price), esc(D.chartEx || st.ex) + ' ' + (mkt() === 'perp' ? 'perpétuo' : 'spot'))}${kpi('Lucro ou prejuízo', usd2(totPl), pct(tot ? totPl/tot : null, 1) + ' sobre o aporte', cls(totPl))}${kpi('Valor agora', usd2(tot + totPl))}</div>` +
+    `<div class="tbl"><table><thead><tr><th class="name">Posição</th><th>Entrada</th><th>Aporte</th><th>Tamanho</th><th>Resultado</th><th>%</th><th>Liquidação</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` +
+    `<div class="note">Só uma anotação neste navegador: não envia ordem e não conecta na corretora. O cálculo usa o preço do gráfico e não inclui taxas nem funding. A liquidação é aproximada, com margem isolada e 0,5% de manutenção; a da corretora pode ser um pouco diferente.</div>`;
+}
+function drawPosPop() {
+  const k = D.candles, price = k.length ? k[k.length - 1].close : null, p = posEdit ? myPos().find(x => x.id === posEdit) : null;
+  const v = p || {entry:price, mkt:mkt(), side:'long', amt:'', lev:1};
+  $('posPop').innerHTML = `<div class="popHead"><b>${p ? 'Editar entrada' : 'Nova entrada'} em ${esc(st.sym)}</b><button data-close>Fechar</button></div>` +
+    `<div class="icfg posForm">` +
+    `<label>Preço de entrada <input type="number" id="pE" step="any" min="0" value="${v.entry != null ? v.entry : ''}"></label>` +
+    `<label>Tipo <select id="pM"><option value="spot"${v.mkt === 'spot' ? ' selected' : ''}>Spot</option><option value="perp"${v.mkt === 'perp' ? ' selected' : ''}>Futuro (perpétuo)</option></select></label>` +
+    `<label class="perpOnly">Lado <select id="pS"><option value="long"${v.side !== 'short' ? ' selected' : ''}>Long (compra)</option><option value="short"${v.side === 'short' ? ' selected' : ''}>Short (venda)</option></select></label>` +
+    `<label>Valor aportado (US$) <input type="number" id="pA" step="any" min="0" value="${v.amt}"></label>` +
+    `<label class="perpOnly">Alavancagem <input type="number" id="pL" step="1" min="1" max="200" value="${v.lev || 1}"> x</label>` +
+    `</div><div class="row" style="margin-top:8px"><button id="pSave" class="on">${p ? 'Salvar alterações' : 'Salvar entrada'}</button>${p ? '<button id="pNew">Nova entrada</button>' : ''}</div><div id="pErr" class="err"></div>` +
+    `<div class="note">O preço vem preenchido com o preço atual; troque pelo preço em que você entrou. É só uma anotação: não envia ordem.</div>`;
+  posPerpVis();
+}
+const posPerpVis = () => { const perp = $('pM') && $('pM').value === 'perp'; document.querySelectorAll('#posPop .perpOnly').forEach(e => e.hidden = !perp); };
+function posSave() {
+  const entry = num($('pE').value), amt = num($('pA').value), m = $('pM').value, lev = m === 'perp' ? Math.max(1, Math.min(200, num($('pL').value) || 1)) : 1;
+  if (!(entry > 0)) { $('pErr').textContent = 'Coloque o preço de entrada.'; return; }
+  if (!(amt > 0)) { $('pErr').textContent = 'Coloque o valor aportado em US$.'; return; }
+  const list = POS[st.sym] = myPos().slice(), rec = {id:posEdit || 'p' + Date.now().toString(36), mkt:m, side:m === 'perp' ? $('pS').value : 'long', entry, amt, lev, at:Date.now()};
+  const i = list.findIndex(x => x.id === rec.id); if (i >= 0) list[i] = rec; else list.push(rec);
+  savePos(); posEdit = null; closePops(); drawPositions();
+}
+function onPosClick(e) {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.hasAttribute('data-close')) { closePops(); return; }
+  if (b.id === 'pSave') { posSave(); return; }
+  if (b.id === 'pNew') { posEdit = null; drawPosPop(); return; }
+  if (b.dataset.posEdit) { posEdit = b.dataset.posEdit; openPop('pos'); return; }
+  if (b.dataset.posRm) { POS[st.sym] = myPos().filter(x => x.id !== b.dataset.posRm); if (!POS[st.sym].length) delete POS[st.sym]; savePos(); drawPositions(); }
+}
+$('posBtn').addEventListener('click', () => { if (POP.pos) closePops(); else { posEdit = null; openPop('pos'); } });
+$('posPop').addEventListener('click', onPosClick); $('posBox').addEventListener('click', onPosClick);
+$('posPop').addEventListener('change', e => { if (e.target.id === 'pM') posPerpVis(); });
+$('posPop').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') posSave(); });
 
 indChips(); mdlCount();
 
