@@ -656,7 +656,7 @@ function socialMini() {
 
 function status() {
   const L = EXS.map(ex => D.rows[ex] || {pending:true});
-  let s = pend(L) ? `Buscando ${esc(st.sym)} nas corretoras…` : `Atualizado às ${(D.updated || new Date()).toLocaleTimeString('pt-BR')} · atualiza a cada 30 s.`;
+  let s = pend(L) ? `Buscando ${esc(st.sym)} nas corretoras…` : `Atualizado às ${(D.updated || new Date()).toLocaleTimeString('pt-BR')} · preço do gráfico a cada 2 s, tabelas a cada 30 s.`;
   const blocked = EXS.filter(ex => D.rows[ex] && /acesso|resposta/.test(D.rows[ex].sWhy) && /acesso|resposta/.test(D.rows[ex].pWhy));
   if (allFailed) s = '<span class="err">Nenhuma corretora respondeu. Confira a internet e desligue os Escudos do Brave nesta página (leão na barra de endereço).</span>';
   else if (blocked.length) s += ` Sem acesso a ${blocked.join(', ')}.`;
@@ -1270,7 +1270,7 @@ function indChips() {
   $('indChips').innerHTML = st.inds.map(x => `<span class="ichip"><button data-ind-cfg="${x.id}" title="Configurar"><i style="background:${x.c ? esc(x.c) : 'var(--muted)'}"></i>${esc(indLabel(x))} <span aria-hidden="true">⚙</span></button><button data-ind-rm="${x.id}" aria-label="Remover ${esc(indLabel(x))}" title="Remover">×</button></span>`).join('');
   $('indBtn').textContent = 'Indicadores' + (st.inds.length ? ' · ' + st.inds.length : '');
 }
-const POP = {ind:false, mdl:false, pos:false, ask:false, cfg:null};
+const POP = {ind:false, mdl:false, pos:false, ask:false, al:false, cfg:null};
 function drawIndPop() {
   const cfgRow = x => { const d = IND[x.t];
     const fields = d.params.map(q => q.opts ? `<label>${q.l} <select data-ind-p="${q.k}">${q.opts.map(([v, l]) => `<option value="${v}"${x.p[q.k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`
@@ -1446,15 +1446,15 @@ function drawModels() {
   if (vr) { try { chart.timeScale().setVisibleLogicalRange(vr); } catch (e) {} }
   mdlCount(); sideCheck();
 }
-function openPop(w) { closePops(); POP[w] = true; $(w + 'Pop').hidden = false; $(w + 'Btn').classList.add('open'); if (w === 'ind') drawIndPop(); else if (w === 'pos') drawPosPop(); else if (w === 'ask') drawAskPop(); else drawMdlPop(); }
-function closePops() { ['ind', 'mdl', 'pos', 'ask'].forEach(w => { POP[w] = false; $(w + 'Pop').hidden = true; $(w + 'Btn').classList.remove('open'); }); }
+function openPop(w) { closePops(); POP[w] = true; $(w + 'Pop').hidden = false; $(w + 'Btn').classList.add('open'); if (w === 'ind') drawIndPop(); else if (w === 'pos') drawPosPop(); else if (w === 'ask') drawAskPop(); else if (w === 'al') drawAlPop(); else drawMdlPop(); }
+function closePops() { ['ind', 'mdl', 'pos', 'ask', 'al'].forEach(w => { POP[w] = false; $(w + 'Pop').hidden = true; $(w + 'Btn').classList.remove('open'); }); }
 $('indBtn').addEventListener('click', () => POP.ind ? closePops() : openPop('ind'));
 $('mdlBtn').addEventListener('click', () => POP.mdl ? closePops() : openPop('mdl'));
 $('indPop').addEventListener('click', onIndClick); $('indChips').addEventListener('click', onIndClick);
 $('indPop').addEventListener('change', onIndInput);
 $('mdlPop').addEventListener('click', e => { if (e.target.closest('button[data-close]')) closePops(); });
 $('mdlPop').addEventListener('change', onMdlChange);
-document.addEventListener('click', e => { if (!POP.ind && !POP.mdl && !POP.pos && !POP.ask) return; const path = e.composedPath ? e.composedPath() : []; if (['indPop','mdlPop','posPop','askPop','indBtn','mdlBtn','posBtn','askBtn','indChips','posBox'].some(id => path.includes($(id)))) return; closePops(); });
+document.addEventListener('click', e => { if (!POP.ind && !POP.mdl && !POP.pos && !POP.ask && !POP.al) return; const path = e.composedPath ? e.composedPath() : []; if (['indPop','mdlPop','posPop','askPop','alPop','indBtn','mdlBtn','posBtn','askBtn','alBtn','indChips','posBox'].some(id => path.includes($(id)))) return; closePops(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closePops(); });
 
 /* ---------- entradas (anotação das posições, não envia ordem) ---------- */
@@ -1462,6 +1462,9 @@ let POS = {};
 try { POS = JSON.parse(localStorage.getItem('pos') || '{}') || {}; } catch (e) { POS = {}; }
 const savePos = () => { try { localStorage.setItem('pos', JSON.stringify(POS)); } catch (e) {} };
 let AV = {}; try { AV = JSON.parse(localStorage.getItem('aval') || '{}') || {}; } catch (e) { AV = {}; }
+let ALR = []; try { ALR = JSON.parse(localStorage.getItem('alerts') || '[]'); if (!Array.isArray(ALR)) ALR = []; } catch (e) { ALR = []; }
+let ALC = {}; try { ALC = JSON.parse(localStorage.getItem('alerts-cfg') || '{}') || {}; } catch (e) { ALC = {}; }
+const saveALC = () => { try { localStorage.setItem('alerts-cfg', JSON.stringify(ALC)); } catch (e) {} };
 const saveAV = () => { try { localStorage.setItem('aval', JSON.stringify(AV)); } catch (e) {} };
 const myPos = () => POS[st.sym] || [];
 let posLines = [], posEdit = null;
@@ -1488,7 +1491,7 @@ function drawPositions() {
   const rows = list.map(p => { const c = posCalc(p, price); tot += p.amt; totPl += c.pl || 0;
     return `<div class="pcard"><div class="phead"><b>${esc(posName(p))}</b><span class="${cls(c.pl)}"><b>${usd2(c.pl)}</b> ${pct(c.plPct, 1)}</span></div>` +
       `<div class="pgrid"><span>Entrada <b>${px(p.entry)}</b></span><span>Aporte <b>${usd2(p.amt)}</b></span>${p.mkt === 'perp' ? `<span>Tamanho <b>${usd2(c.size)}</b></span>` : ''}${c.liq ? `<span>Liquidação <b>${px(c.liq)}</b> <span class="dim">(${pct(c.liqDist, 1)})</span></span>` : ''}</div>` +
-      `<div class="pbtn"><button data-pos-edit="${p.id}">Editar</button><button data-pos-rm="${p.id}">Apagar</button></div></div>`; }).join('');
+      `<div class="pbtn"><button data-pos-al="${p.id}">Alerta</button><button data-pos-edit="${p.id}">Editar</button><button data-pos-rm="${p.id}">Apagar</button></div></div>`; }).join('');
   $('posBox').hidden = false;
   $('posBox').innerHTML = `<h3>Minhas entradas em ${esc(st.sym)}</h3>` +
     `<div class="kpis">${kpi('Aporte total', usd2(tot))}${kpi('Preço atual', px(price), esc(D.chartEx || st.ex) + ' ' + (mkt() === 'perp' ? 'perpétuo' : 'spot'))}${kpi('Lucro ou prejuízo', usd2(totPl), pct(tot ? totPl/tot : null, 1) + ' sobre o aporte', cls(totPl))}${kpi('Valor agora', usd2(tot + totPl))}</div>` +
@@ -1529,6 +1532,7 @@ function onPosClick(e) {
 }
 $('posBtn').addEventListener('click', () => { if (POP.pos) closePops(); else { posEdit = null; openPop('pos'); } });
 $('posPop').addEventListener('click', onPosClick); $('posBox').addEventListener('click', onPosClick);
+$('posBox').addEventListener('click', e => { const b = e.target.closest('[data-pos-al]'); if (!b) return; e.stopPropagation(); POP.alKind = 'liq'; POP.alPos = b.dataset.posAl; openPop('al'); });
 $('posPop').addEventListener('change', e => { if (e.target.id === 'pM') posPerpVis(); });
 $('posPop').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') posSave(); });
 
@@ -1539,7 +1543,7 @@ function exportData() {
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('notas-')) { const v = localStorage.getItem(k); if (v) notes[k.slice(6)] = v; } } } catch (e) {}
   const cfg = {}; CFG_KEYS.forEach(k => { if (st[k] !== undefined) cfg[k] = st[k]; });
   let radar = null; try { radar = JSON.parse(localStorage.getItem('radar-cfg') || 'null'); } catch (e) {}
-  return {app:'painel-trading', v:1, at:new Date().toISOString(), pos:POS, favs:FAVS, cfg, notes, radar, aval:AV};
+  return {app:'painel-trading', v:1, at:new Date().toISOString(), pos:POS, favs:FAVS, cfg, notes, radar, aval:AV, alerts:ALR};
 }
 const toCode = o => 'PAINEL1:' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
 function fromCode(txt) {
@@ -1588,6 +1592,8 @@ function syncApply(replace) {
     { const av = replace ? {} : JSON.parse(localStorage.getItem('aval') || '{}') || {};
       Object.entries(o.aval || {}).forEach(([sym, list]) => { if (!Array.isArray(list)) return; const cur = av[sym] || []; list.forEach(a => { if (a && a.id && typeof a.a === 'string' && !cur.some(x => x.id === a.id)) cur.push(a); }); cur.sort((x, y) => x.t - y.t); if (cur.length) av[sym] = cur.slice(-50); });
       localStorage.setItem('aval', JSON.stringify(av)); }
+    { const al = replace ? [] : (JSON.parse(localStorage.getItem('alerts') || '[]') || []); (o.alerts || []).forEach(a => { if (a && a.id && a.sym && a.thr > 0 && (a.dir === 'up' || a.dir === 'dn') && !al.some(x => x.id === a.id)) al.push(a); });
+      localStorage.setItem('alerts', JSON.stringify(al)); }
   } catch (e) { $('sxPrev').innerHTML = '<div class="err">Não consegui salvar os dados neste navegador.</div>'; return; }
   $('sxPrev').innerHTML = '<div class="pos">Importado. Recarregando o painel…</div>';
   setTimeout(() => location.reload(), 700);
@@ -1991,6 +1997,183 @@ function cdTick() {
   el.style.right = '0px'; el.style.width = w + 'px'; el.hidden = false;
 }
 setInterval(cdTick, 1000);
+
+/* ---------- alertas de preço (notificação neste aparelho; opcional: app ntfy e servidor grátis) ---------- */
+const saveAL = () => { try { localStorage.setItem('alerts', JSON.stringify(ALR)); } catch (e) {} cloudPush(); alCount(); };
+const AL_KIND = [['above','Preço sobe até'],['below','Preço cai até'],['up','Sobe % a partir de agora'],['dn','Cai % a partir de agora'],['liq','Perto da liquidação de uma entrada']];
+const LIVE = {}, ALPX = {};
+const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join(''); };
+function alCount() { const n = ALR.filter(a => a.on).length; if ($('alBtn')) $('alBtn').textContent = 'Alertas' + (n ? ' · ' + n : ''); }
+async function lastPrice(ex, m, b) {
+  const P = m === 'perp';
+  if (ex === 'Binance') return num((await getJSON(P ? `https://fapi.binance.com/fapi/v1/ticker/price?symbol=${b}USDT` : `https://api.binance.com/api/v3/ticker/price?symbol=${b}USDT`, 5000)).price);
+  if (ex === 'OKX') { const j = await getJSON(`https://www.okx.com/api/v5/market/ticker?instId=${b}-USDT${P ? '-SWAP' : ''}`, 5000); return num(j.data && j.data[0] && j.data[0].last); }
+  if (ex === 'Bybit') { const j = await getJSON(`https://api.bybit.com/v5/market/tickers?category=${P ? 'linear' : 'spot'}&symbol=${b}USDT`, 5000); return num(j.result && j.result.list && j.result.list[0] && j.result.list[0].lastPrice); }
+  if (ex === 'Bitget') { const j = await getJSON(P ? `https://api.bitget.com/api/v2/mix/market/ticker?symbol=${b}USDT&productType=USDT-FUTURES` : `https://api.bitget.com/api/v2/spot/market/tickers?symbol=${b}USDT`, 5000); return num(j.data && j.data[0] && j.data[0].lastPr); }
+  if (ex === 'Gate') { const j = await getJSON(P ? `https://api.gateio.ws/api/v4/futures/usdt/tickers?contract=${b}_USDT` : `https://api.gateio.ws/api/v4/spot/tickers?currency_pair=${b}_USDT`, 5000); return num(j[0] && j[0].last); }
+  if (ex === 'MEXC') { if (P) { const j = await anyOf([`https://contract.mexc.com/api/v1/contract/ticker?symbol=${b}_USDT`, `https://futures.mexc.com/api/v1/contract/ticker?symbol=${b}_USDT`]); return num(j.data && j.data.lastPrice); }
+    return num((await getJSON(`https://api.mexc.com/api/v3/ticker/price?symbol=${b}USDT`, 5000)).price); }
+  return null;
+}
+async function priceAny(b) {
+  for (const [ex, m] of [['Binance','perp'],['Bybit','perp'],['Bitget','perp'],['OKX','perp'],['Gate','perp'],['Binance','spot'],['Gate','spot'],['MEXC','perp']]) {
+    try { const v = await lastPrice(ex, m, b); if (v > 0) return v; } catch (e) {}
+  }
+  return null;
+}
+/* preço do gráfico quase ao vivo: só o último preço da corretora do gráfico a cada 2 s (pedido pequeno, bem abaixo do limite das corretoras) */
+let fastBusy = false, fastFail = 0;
+async function fastTick() {
+  if (document.hidden || fastBusy || !cs || !D.candles.length || !['resumo','spot','perp'].includes(st.tab) || fastFail > 5) return;
+  const m = mkt(), b = st.sym, ex = D.chartEx || st.ex, r = D.rows[ex], alias = m === 'perp' && r && r.perp && r.perp.alias, scale = alias ? 1/1000 : 1, tf = st.tf;
+  fastBusy = true;
+  try {
+    let p = await lastPrice(ex, m, alias || b); if (!(p > 0)) throw new Error('sem preço');
+    p *= scale; fastFail = 0;
+    if (b !== st.sym || m !== mkt() || tf !== st.tf || ex !== (D.chartEx || st.ex)) return;
+    const k = D.candles, last = k[k.length - 1];
+    if (Date.now()/1000 >= candleEnd(last)) { loadCandles(true); return; }
+    last.close = p; if (p > last.high) last.high = p; if (p < last.low) last.low = p;
+    cs.update({time:last.time + tz, open:last.open, high:last.high, low:last.low, close:p});
+    LIVE[b] = {px:p, t:Date.now()}; legend();
+  } catch (e) { fastFail++; } finally { fastBusy = false; }
+}
+setInterval(fastTick, 2000);
+setInterval(() => { fastFail = 0; }, 60000);
+
+let AC = null;
+const acNew = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) {} };
+document.addEventListener('click', acNew, {once:true});
+function beep() { try { acNew(); if (!AC) return; const t = AC.currentTime; [0, .3, .6].forEach(d => { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = 880; o.connect(g); g.connect(AC.destination); g.gain.setValueAtTime(.3, t + d); g.gain.exponentialRampToValueAtTime(.001, t + d + .25); o.start(t + d); o.stop(t + d + .26); }); } catch (e) {} }
+let swReg = null;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {});
+function toast(t) { const el = $('toast'); if (!el) return; el.innerHTML = `<b>${esc(t.title)}</b><span>${esc(t.body)}</span><button data-tclose>OK</button>`; el.hidden = false; }
+$('toast').addEventListener('click', e => { if (e.target.closest('[data-tclose]')) $('toast').hidden = true; });
+async function notify(title, body) {
+  try { if ('Notification' in window && Notification.permission === 'granted') {
+    const reg = swReg || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration());
+    if (reg) await reg.showNotification(title, {body, tag:'al-' + Date.now(), requireInteraction:true, renotify:true, vibrate:[300,100,300,100,300]});
+    else new Notification(title, {body, requireInteraction:true});
+  } } catch (e) {}
+  beep(); try { navigator.vibrate && navigator.vibrate([300,100,300,100,300]); } catch (e) {}
+  toast({title, body});
+}
+function ntfySend(title, body) {
+  if (!ALC.topic) return Promise.resolve(false);
+  const u = `https://ntfy.sh/${encodeURIComponent(ALC.topic)}?title=${encodeURIComponent(title)}&priority=high&tags=bell`;
+  return fetch(u, {method:'POST', body}).then(r => r.ok, () => false);
+}
+function alText(a) {
+  const K = {above:'subiu até', below:'caiu até', up:'subiu ' + br(a.val) + '% (até', dn:'caiu ' + br(a.val) + '% (até', liq:'chegou a ' + br(a.val) + '% da liquidação (' }[a.kind] || '';
+  return a.kind === 'up' || a.kind === 'dn' || a.kind === 'liq' ? `${a.sym} ${K}${px(a.thr)})` : `${a.sym} ${K} ${px(a.thr)}`;
+}
+function alLabel(a) {
+  return a.kind === 'above' ? `sobe até ${px(a.thr)}` : a.kind === 'below' ? `cai até ${px(a.thr)}` : a.kind === 'up' ? `sobe ${br(a.val)}% (${px(a.thr)}, a partir de ${px(a.base)})` :
+    a.kind === 'dn' ? `cai ${br(a.val)}% (${px(a.thr)}, a partir de ${px(a.base)})` : `${br(a.val)}% da liquidação ${px(a.liq)} (avisa em ${px(a.thr)})${a.pname ? ' · ' + a.pname : ''}`;
+}
+async function fireAlert(a, p) {
+  a.on = false; a.hit = {t:Date.now(), px:p}; saveAL();
+  const title = `Alerta ${a.sym}`, body = `${alText(a)}. Agora ${px(p)}.${a.note ? ' ' + a.note : ''}`;
+  notify(title, body); ntfySend(title, body);
+}
+let alBusy = false, cloudAt = 0;
+async function checkAlerts() {
+  if (alBusy) return; alBusy = true;
+  try {
+    if (ALC.cloud && ALC.key && Date.now() - cloudAt > 60e3) { cloudAt = Date.now(); await cloudPull(); }
+    const act = ALR.filter(a => a.on);
+    for (const s of [...new Set(act.map(a => a.sym))]) {
+      const p = LIVE[s] && Date.now() - LIVE[s].t < 15e3 ? LIVE[s].px : await priceAny(s);
+      if (!(p > 0)) continue; ALPX[s] = p;
+      for (const a of act.filter(a => a.sym === s)) if (a.dir === 'up' ? p >= a.thr : p <= a.thr) await fireAlert(a, p);
+    }
+  } catch (e) {} finally { alBusy = false; if (POP.al) drawAlList(); }
+}
+setInterval(checkAlerts, 5000);
+/* servidor grátis (Cloudflare Workers): recebe a lista e confere com o painel fechado */
+const cloudURL = () => String(ALC.cloud || '').trim().replace(/\/+$/, '');
+let cloudMsg = '';
+async function cloudPush() {
+  if (!ALC.cloud || !ALC.key) return;
+  try {
+    const r = await fetch(cloudURL() + '/alerts', {method:'POST', headers:{'content-type':'application/json', 'x-key':ALC.key},
+      body:JSON.stringify({topic:ALC.topic || '', alerts:ALR.map(a => ({id:a.id, sym:a.sym, dir:a.dir, thr:a.thr, txt:alText(a), at:a.at, on:a.on, hit:a.hit || null}))})});
+    cloudMsg = r.ok ? 'Servidor recebeu os alertas às ' + new Date().toLocaleTimeString('pt-BR') + '.' : r.status === 401 ? 'O servidor recusou a chave: confira se é a mesma da variável CHAVE.' : 'O servidor respondeu com erro ' + r.status + '.';
+  } catch (e) { cloudMsg = 'Não consegui falar com o servidor: confira o endereço.'; }
+  if ($('alCloudMsg')) $('alCloudMsg').textContent = cloudMsg;
+}
+async function cloudPull() {
+  try {
+    const r = await fetch(cloudURL() + '/alerts', {headers:{'x-key':ALC.key}}); if (!r.ok) return;
+    const j = await r.json(); let ch = false;
+    (j.alerts || []).forEach(x => { const a = ALR.find(y => y.id === x.id); if (a && a.on && x.hit && !x.on) { a.on = false; a.hit = x.hit; a.cloud = true; ch = true; } });
+    if (ch) { try { localStorage.setItem('alerts', JSON.stringify(ALR)); } catch (e) {} alCount(); }
+  } catch (e) {}
+}
+function alForm() {
+  const list = myPos().filter(p => p.mkt === 'perp' && posCalc(p, null).liq);
+  const k = $('alK') ? $('alK').value : (POP.alKind || 'below');
+  const cur = LIVE[st.sym] && Date.now() - LIVE[st.sym].t < 15e3 ? LIVE[st.sym].px : (totals().price || null);
+  return `<div class="alForm"><label>Tipo<select id="alK">${AL_KIND.filter(x => x[0] !== 'liq' || list.length).map(([v, t]) => `<option value="${v}"${v === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` +
+    (k === 'liq' && list.length ? `<label>Entrada<select id="alPos">${list.map(p => `<option value="${esc(p.id)}"${p.id === POP.alPos ? ' selected' : ''}>${esc(posName(p))} · liquidação ${px(posCalc(p, null).liq)}</option>`).join('')}</select></label>` : '') +
+    `<label>${k === 'above' || k === 'below' ? 'Preço' : k === 'liq' ? 'Avisar quando faltar (%)' : 'Variação (%)'}<input id="alV" inputmode="decimal" placeholder="${k === 'above' || k === 'below' ? (cur ? px(cur) : 'preço') : k === 'liq' ? '10' : '5'}"></label>` +
+    `<label>Nota (opcional)<input id="alN" maxlength="80" placeholder="ex.: realizar metade"></label>` +
+    `<button id="alAdd" class="on">Criar alerta</button></div><div class="dim">${esc(st.sym)} agora: ${cur ? px(cur) : '—'}</div><div id="alErr" class="warn"></div>`;
+}
+function drawAlList() {
+  const el = $('alList'); if (!el) return;
+  const on = ALR.filter(a => a.on).sort((a, z) => (z.sym === st.sym) - (a.sym === st.sym) || a.at - z.at), hit = ALR.filter(a => !a.on).sort((a, z) => (z.hit ? z.hit.t : 0) - (a.hit ? a.hit.t : 0)).slice(0, 15);
+  el.innerHTML = (on.length ? on.map(a => `<div class="alRow"><span><b>${esc(a.sym)}</b> ${esc(alLabel(a))}${ALPX[a.sym] ? ' <span class="dim">· agora ' + px(ALPX[a.sym]) + '</span>' : ''}${a.note ? ' <span class="dim">· ' + esc(a.note) + '</span>' : ''}</span><button class="link" data-alrm="${esc(a.id)}">Apagar</button></div>`).join('') : '<div class="dim">Nenhum alerta ativo.</div>') +
+    (hit.length ? `<h3>Disparados</h3>` + hit.map(a => `<div class="alRow done"><span><b>${esc(a.sym)}</b> ${esc(alLabel(a))}${a.hit ? ' <span class="dim">· ' + new Date(a.hit.t).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) + ' a ' + px(a.hit.px) + (a.cloud ? ' (servidor)' : '') + '</span>' : ''}</span><span><button class="link" data-alre="${esc(a.id)}">Reativar</button> <button class="link" data-alrm="${esc(a.id)}">Apagar</button></span></div>`).join('') + `<button class="link" id="alClr">Limpar disparados</button>` : '');
+}
+function drawAlPop() {
+  const perm = 'Notification' in window ? Notification.permission : 'none';
+  $('alPop').innerHTML = `<div class="popHead"><b>Alertas de preço</b><button data-close>Fechar</button></div>` +
+    `<div class="alPerm">${perm === 'granted' ? '<span class="pos">Notificações ligadas neste aparelho.</span>' : perm === 'denied' ? '<span class="neg">O navegador bloqueou as notificações deste site.</span> Libere no cadeado ao lado do endereço, em Notificações.' : perm === 'none' ? 'Este navegador não mostra notificações; o aviso aparece na tela com som.' : '<button id="alPerm" class="on">Ligar notificações</button>'} <button id="alTest">Testar aviso</button></div>` +
+    `<div id="alFormBox">${alForm()}</div><h3>Ativos</h3><div id="alList"></div>` +
+    `<details class="alMore"${ALC.topic || ALC.cloud ? ' open' : ''}><summary>Avisar também no celular pelo app ntfy e com o painel fechado</summary>` +
+    `<label>Tópico do ntfy <span class="dim">(funciona como uma senha: quem souber o nome recebe os avisos)</span><span class="row"><input id="alTopic" value="${esc(ALC.topic || '')}" placeholder="ex.: painel-abc123"><button id="alTopicGen">Gerar</button></span></label>` +
+    `<div class="row"><button id="alTopicSave">Salvar tópico</button><button id="alNtfyTest">Mandar teste ao ntfy</button></div><div id="alNtfyMsg" class="dim"></div>` +
+    `<label>Endereço do seu servidor (Cloudflare)<input id="alCloud" value="${esc(ALC.cloud || '')}" placeholder="https://alertas-painel.SEU-NOME.workers.dev"></label>` +
+    `<label>Chave do servidor <span class="dim">(a mesma da variável CHAVE)</span><span class="row"><input id="alKey" value="${esc(ALC.key || '')}"><button id="alKeyGen">Gerar</button></span></label>` +
+    `<div class="row"><button id="alCloudSave" class="on">Salvar e enviar alertas</button></div><div id="alCloudMsg" class="dim">${esc(cloudMsg)}</div>` +
+    `<p><a href="alertas-ajuda.html" target="_blank" rel="noopener">Passo a passo para instalar o ntfy e criar o servidor grátis</a></p>` +
+    `<div class="note">Com o tópico salvo, todo alerta que disparar aqui também vai para o app ntfy. Com o servidor salvo, a lista de alertas vai para ele, que confere o preço a cada minuto e avisa no ntfy mesmo com o painel fechado. Os dados das suas entradas não vão: só o token, o preço do alerta e o texto.</div></details>` +
+    `<div class="note">O painel confere os preços a cada 5 segundos enquanto estiver aberto. Com a aba em segundo plano o navegador pode conferir só uma vez por minuto, e no celular pode pausar depois de alguns minutos. Cada alerta dispara uma vez; depois você pode reativar. Os alertas ficam neste navegador e vão no Exportar da aba Notas.</div>`;
+  drawAlList();
+}
+function alAdd() {
+  const k = $('alK').value, v = num(String($('alV').value).replace(',', '.')), note = $('alN').value.trim().slice(0, 80);
+  const cur = LIVE[st.sym] && Date.now() - LIVE[st.sym].t < 15e3 ? LIVE[st.sym].px : (totals().price || null);
+  const err = t => { $('alErr').textContent = t; };
+  if (!(v > 0)) return err(k === 'above' || k === 'below' ? 'Digite o preço.' : 'Digite a porcentagem.');
+  const a = {id:Date.now().toString(36) + rnd(4), sym:st.sym, kind:k, val:v, on:true, at:Date.now(), note};
+  if (k === 'above' || k === 'below') { if (cur && (k === 'above' ? v <= cur : v >= cur)) return err(k === 'above' ? 'Esse preço já está abaixo do preço atual.' : 'Esse preço já está acima do preço atual.'); a.dir = k === 'above' ? 'up' : 'dn'; a.thr = v; }
+  else if (k === 'up' || k === 'dn') { if (!cur) return err('Ainda sem preço atual; espere carregar.'); if (k === 'dn' && v >= 100) return err('A queda tem que ser menor que 100%.'); a.base = cur; a.dir = k === 'up' ? 'up' : 'dn'; a.thr = cur*(k === 'up' ? 1 + v/100 : 1 - v/100); }
+  else { const p = myPos().find(x => x.id === ($('alPos') && $('alPos').value)); const c = p && posCalc(p, cur); if (!c || !c.liq) return err('Escolha uma entrada de perpétuo com liquidação.'); if (v >= 100) return err('Use menos de 100%.');
+    a.liq = c.liq; a.pname = posName(p); a.dir = p.side === 'short' ? 'up' : 'dn'; a.thr = p.side === 'short' ? c.liq*(1 - v/100) : c.liq*(1 + v/100);
+    if (cur && (a.dir === 'up' ? cur >= a.thr : cur <= a.thr)) return err('O preço já está mais perto da liquidação do que isso.'); }
+  ALR.push(a); saveAL(); $('alV').value = ''; $('alN').value = ''; err(''); drawAlList();
+}
+$('alBtn').addEventListener('click', () => POP.al ? closePops() : openPop('al'));
+$('alPop').addEventListener('change', e => { if (e.target.id === 'alK') { POP.alKind = e.target.value; $('alFormBox').innerHTML = alForm(); } });
+$('alPop').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target.id === 'alV' || e.target.id === 'alN')) alAdd(); });
+$('alPop').addEventListener('click', async e => {
+  const t = e.target, id = s => t.closest('#' + s);
+  if (t.closest('button[data-close]')) { closePops(); return; }
+  if (id('alAdd')) { alAdd(); return; }
+  if (id('alPerm')) { acNew(); try { await Notification.requestPermission(); } catch (x) {} drawAlPop(); return; }
+  if (id('alTest')) { acNew(); notify('Alerta de teste', 'Se você viu e ouviu isto, os alertas deste aparelho estão funcionando.'); return; }
+  const rm = t.closest('[data-alrm]'); if (rm) { ALR = ALR.filter(a => a.id !== rm.dataset.alrm); saveAL(); drawAlList(); return; }
+  const re = t.closest('[data-alre]'); if (re) { const a = ALR.find(x => x.id === re.dataset.alre); if (a) { a.on = true; a.hit = null; a.cloud = false; a.at = Date.now(); saveAL(); drawAlList(); } return; }
+  if (id('alClr')) { ALR = ALR.filter(a => a.on); saveAL(); drawAlList(); return; }
+  if (id('alTopicGen')) { $('alTopic').value = 'painel-' + rnd(14); return; }
+  if (id('alKeyGen')) { $('alKey').value = rnd(32); return; }
+  if (id('alTopicSave')) { ALC.topic = $('alTopic').value.trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64); $('alTopic').value = ALC.topic; saveALC(); $('alNtfyMsg').textContent = ALC.topic ? 'Tópico salvo. Assine o mesmo nome no app ntfy.' : 'Tópico apagado.'; cloudPush(); return; }
+  if (id('alNtfyTest')) { if (!ALC.topic) { $('alNtfyMsg').textContent = 'Salve o tópico antes.'; return; } $('alNtfyMsg').textContent = (await ntfySend('Teste do painel', 'Se chegou no celular, o ntfy está ligado ao painel.')) ? 'Teste enviado. Veja no app ntfy.' : 'Não consegui mandar ao ntfy.'; return; }
+  if (id('alCloudSave')) { ALC.cloud = $('alCloud').value.trim(); ALC.key = $('alKey').value.trim(); if (ALC.cloud && !/^https:\/\/[a-z0-9.-]+\.workers\.dev\/?$/i.test(ALC.cloud)) { $('alCloudMsg').textContent = 'O endereço deve terminar em .workers.dev, como aparece no Cloudflare.'; return; } saveALC(); if (!ALC.cloud || !ALC.key) { $('alCloudMsg').textContent = 'Servidor desligado.'; return; } $('alCloudMsg').textContent = 'Enviando…'; await cloudPush(); return; }
+});
+alCount();
 
 indChips(); mdlCount();
 try { sideCheck(); } catch (e) {}

@@ -212,3 +212,19 @@ a.btnlink{display:inline-flex;align-items:center;min-height:40px;padding:6px 12p
 #askRow{display:flex;justify-content:flex-end;flex-direction:column;align-items:flex-end;margin-bottom:8px}
 #askRow .popWrap{margin-left:0;width:100%;display:flex;flex-direction:column;align-items:flex-end}
 #askRow .pop{position:static;width:100%;max-width:none;margin-top:6px;max-height:none}
+#toast{position:fixed;z-index:50;left:50%;bottom:20px;transform:translateX(-50%);max-width:min(560px,94vw);background:#f0b90b;color:#111;border-radius:10px;padding:10px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#toast[hidden]{display:none}
+#toast span{flex:1;font-size:14px}
+#toast button{background:#111;color:#fff;border:0}
+.alPerm{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}
+.alForm{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end}
+.alForm label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:2px}
+.alForm input,.alForm select{width:100%}
+.alRow{display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid var(--line);padding:6px 0;font-size:13px}
+.alRow.done{opacity:.75}
+#alPop h3{font-size:14px;margin:12px 0 4px}
+#alPop{min-width:min(520px,94vw)}
+.alMore{margin-top:12px}
+.alMore label{display:block;font-size:12px;color:var(--muted);margin-top:8px}
+.alMore input{width:100%}
+.alMore .row{display:flex;gap:6px;align-items:center;margin-top:6px}
