@@ -264,3 +264,5 @@ body.fsOn{overflow:hidden}
 .pLbl{position:absolute;padding:1px 7px;border-radius:3px;font-size:11px;line-height:16px;color:#fff;white-space:nowrap}
 .pLbl.lg{background:#2f81f7}.pLbl.sh{background:#ff7b72;color:#111}.pLbl.liq{background:rgba(239,83,80,.85)}
 #chartBox.fs .pLbl{font-size:13px;line-height:18px}
+.fills{margin:6px 0;font-size:13px}
+.fillRow{display:flex;justify-content:space-between;gap:8px;border-top:1px dashed var(--line);padding:3px 0}

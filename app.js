@@ -1490,6 +1490,24 @@ let POS = {};
 try { POS = JSON.parse(localStorage.getItem('pos') || '{}') || {}; } catch (e) { POS = {}; }
 const savePos = () => { try { localStorage.setItem('pos', JSON.stringify(POS)); } catch (e) {} };
 let AV = {}; try { AV = JSON.parse(localStorage.getItem('aval') || '{}') || {}; } catch (e) { AV = {}; }
+/* entradas do mesmo token, mesmo tipo e mesmo lado viram uma posição só, com preço médio; cada aumento fica guardado em fills */
+function fillsOf(sym) { return (POS[sym] || []).flatMap(p => Array.isArray(p.fills) && p.fills.length ? p.fills.map(f => ({...f, mkt:f.mkt || p.mkt, side:f.side || p.side}))
+  : [{id:p.id, mkt:p.mkt, side:p.side, entry:p.entry, amt:p.amt, lev:p.lev, at:p.at}]).filter(f => f && f.entry > 0 && f.amt > 0); }
+function buildPos(fills) {
+  const G = {}; fills.forEach(f => { const k = f.mkt === 'perp' ? 'perp-' + (f.side === 'short' ? 'short' : 'long') : 'spot'; (G[k] = G[k] || []).push(f); });
+  return Object.values(G).map(L => { L.sort((a, z) => (a.at || 0) - (z.at || 0)); const f0 = L[0], perp = f0.mkt === 'perp'; let size = 0, qty = 0, amt = 0;
+    L.forEach(f => { const s = f.amt*(perp ? (f.lev || 1) : 1); size += s; qty += s/f.entry; amt += f.amt; });
+    return {id:f0.id, mkt:f0.mkt, side:perp ? (f0.side === 'short' ? 'short' : 'long') : 'long', entry:size/qty, amt, lev:perp ? size/amt : 1, at:f0.at,
+      fills:L.map(f => ({id:f.id, mkt:f.mkt, side:perp ? f.side : 'long', entry:f.entry, amt:f.amt, lev:perp ? f.lev : 1, at:f.at}))}; });
+}
+function normSym(sym) { const L = buildPos(fillsOf(sym)); if (L.length) POS[sym] = L; else delete POS[sym]; liqAlertsFix(sym); }
+function liqAlertsFix(sym) {
+  if (typeof ALR === 'undefined') return; let ch = false;
+  ALR.filter(a => a.on && a.kind === 'liq' && a.sym === sym).forEach(a => { const short = a.dir === 'up', p = (POS[sym] || []).find(x => x.mkt === 'perp' && (x.side === 'short') === short); if (!p) return;
+    const liq = liqOf(p); if (!liq) return; const thr = short ? liq*(1 - a.val/100) : liq*(1 + a.val/100);
+    if (Math.abs(thr - a.thr) > 1e-12) { a.liq = liq; a.thr = thr; a.pname = posName(p); ch = true; } });
+  if (ch) { try { localStorage.setItem('alerts', JSON.stringify(ALR)); } catch (e) {} ALR._dirty = true; }
+}
 let ALR = []; try { ALR = JSON.parse(localStorage.getItem('alerts') || '[]'); if (!Array.isArray(ALR)) ALR = []; } catch (e) { ALR = []; }
 let ALC = {}; try { ALC = JSON.parse(localStorage.getItem('alerts-cfg') || '{}') || {}; } catch (e) { ALC = {}; }
 const saveALC = () => { try { localStorage.setItem('alerts-cfg', JSON.stringify(ALC)); } catch (e) {} };
@@ -1497,7 +1515,7 @@ const saveAV = () => { try { localStorage.setItem('aval', JSON.stringify(AV)); }
 const myPos = () => POS[st.sym] || [];
 let posLines = [], posEdit = null;
 const liqOf = p => { if (p.mkt !== 'perp' || !(p.lev > 1)) return null; const m = 0.005; return p.side === 'short' ? p.entry*(1 + 1/p.lev - m) : p.entry*(1 - 1/p.lev + m); };
-const posName = p => p.mkt === 'spot' ? 'Spot' : `Futuro ${p.side === 'short' ? 'short' : 'long'} ${br(p.lev)}x`;
+const posName = p => p.mkt === 'spot' ? 'Spot' : `Futuro ${p.side === 'short' ? 'short' : 'long'} ${br(Math.round(p.lev*10)/10)}x`;
 const usd2 = v => v == null ? '—' : (v < 0 ? '-' : '') + 'US$ ' + br(Math.abs(v).toFixed(2));
 function posCalc(p, price) {
   const size = p.amt*(p.mkt === 'perp' ? p.lev : 1), qty = size/p.entry, dir = p.mkt === 'perp' && p.side === 'short' ? -1 : 1;
@@ -1519,7 +1537,8 @@ function drawPositions() {
   const rows = list.map(p => { const c = posCalc(p, price); tot += p.amt; totPl += c.pl || 0;
     return `<div class="pcard"><div class="phead"><b>${esc(posName(p))}</b><span class="${cls(c.pl)}"><b>${usd2(c.pl)}</b> ${pct(c.plPct, 1)}</span></div>` +
       `<div class="pgrid"><span>Entrada <b>${px(p.entry)}</b></span><span>Aporte <b>${usd2(p.amt)}</b></span>${p.mkt === 'perp' ? `<span>Tamanho <b>${usd2(c.size)}</b></span>` : ''}${c.liq ? `<span>Liquidação <b>${px(c.liq)}</b> <span class="dim">(${pct(c.liqDist, 1)})</span></span>` : ''}</div>` +
-      `<div class="pbtn"><button data-pos-al="${p.id}">Alerta</button><button data-pos-edit="${p.id}">Editar</button><button data-pos-rm="${p.id}">Apagar</button></div></div>`; }).join('');
+      (p.fills && p.fills.length > 1 ? `<div class="fills"><div class="dim">Preço médio de ${p.fills.length} entradas:</div>${p.fills.map(f => `<div class="fillRow"><span>${px(f.entry)} · ${usd2(f.amt)}${p.mkt === 'perp' ? ' · ' + br(f.lev) + 'x' : ''} <span class="dim">${f.at ? new Date(f.at).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : ''}</span></span><span><button class="link" data-pos-edit="${f.id}">Editar</button> <button class="link" data-fill-rm="${f.id}">Apagar</button></span></div>`).join('')}</div>` : '') +
+      `<div class="pbtn"><button data-pos-al="${p.id}">Alerta</button>${p.fills && p.fills.length > 1 ? '' : `<button data-pos-edit="${p.id}">Editar</button>`}<button data-pos-rm="${p.id}">${p.fills && p.fills.length > 1 ? 'Apagar posição' : 'Apagar'}</button></div></div>`; }).join('');
   $('posBox').hidden = false;
   $('posBox').innerHTML = `<h3>Minhas entradas em ${esc(st.sym)}</h3>` +
     `<div class="kpis">${kpi('Aporte total', usd2(tot))}${kpi('Preço atual', px(price), esc(D.chartEx || st.ex) + ' ' + (mkt() === 'perp' ? 'perpétuo' : 'spot'))}${kpi('Lucro ou prejuízo', usd2(totPl), pct(tot ? totPl/tot : null, 1) + ' sobre o aporte', cls(totPl))}${kpi('Valor agora', usd2(tot + totPl))}</div>` +
@@ -1547,12 +1566,13 @@ function posOverviewHTML() {
   const rows = L.sort((a, z) => (z.sym === st.sym) - (a.sym === st.sym) || a.sym.localeCompare(z.sym) || a.at - z.at).map(p => { const price = pxOf(p.sym), c = posCalc(p, price);
     return `<div class="ovRow${p.sym === st.sym ? ' cur' : ''}"><div class="phead"><span><button class="link ovSym" data-ovsym="${esc(p.sym)}" title="Abrir ${esc(p.sym)} no gráfico">${esc(p.sym)}</button> <span class="dim">${esc(posName(p))}</span></span><span class="${cls(c.pl)}"><b>${c.pl != null ? usd2(c.pl) : '…'}</b> ${c.plPct != null ? pct(c.plPct, 1) : ''}</span></div>` +
       `<div class="pgrid"><span>Entrada <b>${px(p.entry)}</b></span><span>Agora <b>${price ? px(price) : '…'}</b></span><span>Aporte <b>${usd2(p.amt)}</b></span>${c.liq ? `<span>Liquidação <b>${px(c.liq)}</b>${c.liqDist != null ? ' <span class="dim">(' + pct(c.liqDist, 1) + ')</span>' : ''}</span>` : ''}` +
-      `<span class="ovBtns"><button class="link" data-ovedit="${esc(p.id)}" data-sym="${esc(p.sym)}">Editar</button> <button class="link" data-ovrm="${esc(p.id)}" data-sym="${esc(p.sym)}">Apagar</button></span></div></div>`; }).join('');
+      (p.fills && p.fills.length > 1 ? `<span class="dim">preço médio de ${p.fills.length} entradas</span>` : '') +
+      `<span class="ovBtns">${p.fills && p.fills.length > 1 ? '' : `<button class="link" data-ovedit="${esc(p.id)}" data-sym="${esc(p.sym)}">Editar</button> `}<button class="link" data-ovrm="${esc(p.id)}" data-sym="${esc(p.sym)}">${p.fills && p.fills.length > 1 ? 'Apagar posição' : 'Apagar'}</button></span></div></div>`; }).join('');
   return `<div class="kpis">${kpi('Posições', String(T.n), syms + ' token' + (syms === 1 ? '' : 's'))}${kpi('Aporte total', usd2(T.aport))}${kpi('Lucro ou prejuízo', usd2(T.pl), (T.aport ? pct(T.pl/T.aport, 1) + ' sobre o aporte' : '') + (T.miss ? ' · buscando preço de ' + T.miss : ''), cls(T.pl))}${kpi('Valor agora', usd2(T.aport + T.pl))}</div><div class="pcards">${rows}</div>`;
 }
 function posTokOpts() { const s = new Set([st.sym, ...Object.keys(POS), ...(typeof FAVS !== 'undefined' ? FAVS : [])]); return [...s].map(x => `<option value="${esc(x)}">`).join(''); }
 function drawPosPop() {
-  const sym = posEditSym || st.sym, list = POS[sym] || [], p = posEdit ? list.find(x => x.id === posEdit) : null;
+  const sym = posEditSym || st.sym, p = posEdit ? fillsOf(sym).find(x => x.id === posEdit) : null;
   const k = D.candles, price = sym === st.sym && k.length ? k[k.length - 1].close : pxOf(sym);
   const v = p || {entry:price, mkt:mkt(), side:'long', amt:'', lev:1};
   const n = allPos().length;
@@ -1588,12 +1608,16 @@ function posSave() {
   if (!sym) { $('pErr').textContent = 'Escolha o token.'; return; }
   if (!(entry > 0)) { $('pErr').textContent = 'Coloque o preço de entrada.'; return; }
   if (!(amt > 0)) { $('pErr').textContent = 'Coloque o valor aportado em US$.'; return; }
-  const list = POS[sym] = (POS[sym] || []).slice(), rec = {id:posEdit || 'p' + Date.now().toString(36), mkt:m, side:m === 'perp' ? $('pS').value : 'long', entry, amt, lev, at:Date.now()};
-  const i = list.findIndex(x => x.id === rec.id); if (i >= 0) { rec.at = list[i].at || rec.at; list[i] = rec; } else list.push(rec);
+  const fills = fillsOf(sym), rec = {id:posEdit || 'p' + Date.now().toString(36), mkt:m, side:m === 'perp' ? $('pS').value : 'long', entry, amt, lev, at:Date.now()};
+  const i = fills.findIndex(x => x.id === rec.id); if (i >= 0) { rec.at = fills[i].at || rec.at; fills[i] = rec; } else fills.push(rec);
+  const joined = i < 0 && fills.some(f => f.id !== rec.id && f.mkt === rec.mkt && (rec.mkt !== 'perp' || f.side === rec.side));
+  POS[sym] = buildPos(fills); liqAlertsFix(sym); if (ALR._dirty) { delete ALR._dirty; saveAL(); }
   savePos(); posEdit = null; posEditSym = null;
+  if (joined) { const g = POS[sym].find(x => x.fills.some(f => f.id === rec.id)); toast({title:`Entrada somada em ${sym}`, body:`Novo preço médio ${px(g.entry)}, aporte ${usd2(g.amt)}.`}); }
   if (sym !== st.sym) { drawPosPop(); $('pErr').textContent = `Entrada em ${sym} salva.`; drawPositions(); } else { closePops(); drawPositions(); }
 }
 function posRemove(sym, id) { POS[sym] = (POS[sym] || []).filter(x => x.id !== id); if (!POS[sym].length) delete POS[sym]; savePos(); drawPositions(); }
+function fillRemove(sym, fid) { POS[sym] = buildPos(fillsOf(sym).filter(f => f.id !== fid)); if (!POS[sym].length) delete POS[sym]; liqAlertsFix(sym); if (ALR._dirty) { delete ALR._dirty; saveAL(); } savePos(); drawPositions(); }
 function onPosClick(e) {
   const b = e.target.closest('button'); if (!b) return;
   if (b.hasAttribute('data-close')) { closePops(); return; }
@@ -1604,6 +1628,7 @@ function onPosClick(e) {
   if (b.dataset.ovrm) { posRemove(b.dataset.sym, b.dataset.ovrm); if ($('posOv')) $('posOv').innerHTML = posOverviewHTML(); return; }
   if (b.dataset.posAll) { posEdit = null; posEditSym = null; openPop('pos'); return; }
   if (b.dataset.posEdit) { posEdit = b.dataset.posEdit; posEditSym = st.sym; openPop('pos'); return; }
+  if (b.dataset.fillRm) { fillRemove(st.sym, b.dataset.fillRm); return; }
   if (b.dataset.posRm) { posRemove(st.sym, b.dataset.posRm); }
 }
 $('posBtn').addEventListener('click', () => { if (POP.pos) closePops(); else { posEdit = null; posEditSym = null; openPop('pos'); } });
@@ -2296,6 +2321,9 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && FULL && !document.fullscreenElement) setFS(false); });
 window.addEventListener('resize', () => { if (FULL) fsSize(); });
 new MutationObserver(() => { if (FULL) fsSize(); }).observe($('osc'), {childList:true});
+
+/* junta entradas repetidas que já estavam guardadas */
+{ const before = JSON.stringify(POS); Object.keys(POS).forEach(normSym); if (JSON.stringify(POS) !== before) savePos(); if (ALR._dirty) { delete ALR._dirty; saveAL(); } }
 
 indChips(); mdlCount();
 try { sideCheck(); } catch (e) {}
