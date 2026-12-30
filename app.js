@@ -2258,7 +2258,8 @@ let FULL = false;
 function fsSize() {
   const ch = $('chart'); if (!FULL) { ch.style.height = ''; return; }
   const box = $('chartBox'), top = ch.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop, osc = $('osc').offsetHeight;
-  ch.style.height = Math.max(240, window.innerHeight - top - osc - 30) + 'px';
+  ch.style.height = Math.max(240, window.innerHeight - top - osc - 12) + 'px';
+  try { fsPlace(); } catch (e) {}
 }
 function setFS(on) {
   FULL = !!on; document.body.classList.toggle('fsOn', FULL); $('chartBox').classList.toggle('fs', FULL);

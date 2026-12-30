@@ -249,3 +249,7 @@ body.fsOn{overflow:hidden}
 @media(min-width:1280px){#chartBox.fs .chartGrid:not(.noside){grid-template-columns:minmax(0,1fr) minmax(340px,24%)}}
 .fsBtn{position:absolute;left:10px;top:60%;z-index:5;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(22,27,34,.85);border:1px solid #30363d;color:#c9d1d9;opacity:.75;cursor:pointer}
 .fsBtn:hover{opacity:1;color:#fff}
+#chartBox.fs .chartGrid,#chartBox.fs .chartGrid:not(.noside){display:block;grid-template-columns:none}
+#chartBox.fs .chartSide,#chartBox.fs #askWrap{display:none!important}
+#chartBox.fs .chartMain,#chartBox.fs #chartWrap{width:100%}
+#chartBox.fs #chartNote{display:none}
