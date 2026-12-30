@@ -15,13 +15,13 @@ mkdirSync('out', { recursive: true });
 
 let prev = null;
 try { const r = await fetch(RAW + '?t=' + Date.now()); if (r.ok) prev = await r.json(); } catch (e) {}
-if (prev && prev.v === 5 && prev.coins && Object.keys(prev.coins).length && Date.now() - prev.at < 55 * 60e3) {
+if (prev && prev.v === 6 && prev.coins && Object.keys(prev.coins).length && Date.now() - prev.at < 55 * 60e3) {
   writeFileSync('out/cmc.json', JSON.stringify(prev));
   console.log('cmc.json reaproveitado, de', new Date(prev.at).toISOString());
   process.exit(0);
 }
 
-const out = { v: 5, at: Date.now(), src: 'CoinMarketCap', debug: {}, fields: ['id', 'slug', 'name', 'rank', 'first', 'chain', 'addr', 'mcap', 'fdv', 'circ', 'total', 'max', 'vol', 'added', 'pairs', 'c24', 'c7', 'c30'], coins: {}, errors: [] };
+const out = { v: 6, at: Date.now(), src: 'CoinMarketCap', debug: {}, fields: ['id', 'slug', 'name', 'rank', 'first', 'chain', 'addr', 'mcap', 'fdv', 'circ', 'total', 'max', 'vol', 'added', 'pairs', 'c24', 'c7', 'c30'], coins: {}, errors: [] };
 const byId = new Map();
 
 try {
@@ -59,6 +59,7 @@ for (const start of [1, 5001]) {
 /* cópia do CoinGecko feita pelo robô, para quando o navegador bater no limite do CoinGecko */
 try {
   const g = (u) => get(u);
+  try { const gl = (await g('https://api.coingecko.com/api/v3/global')).data || {}; out.glob = { at: Date.now(), mcap: n(gl.total_market_cap && gl.total_market_cap.usd), vol: n(gl.total_volume && gl.total_volume.usd), chg: n(gl.market_cap_change_percentage_24h_usd), btcD: n(gl.market_cap_percentage && gl.market_cap_percentage.btc), ethD: n(gl.market_cap_percentage && gl.market_cap_percentage.eth) }; } catch (e) { out.errors.push('cg global: ' + e.message); }
   const tr = await g('https://api.coingecko.com/api/v3/search/trending');
   const mk = [];
   for (const pg of [1, 2]) { try { mk.push(...await g(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=volume_desc&per_page=250&page=${pg}&price_change_percentage=24h,7d,30d`)); } catch (e) { out.errors.push('cg markets ' + pg + ': ' + e.message); } }

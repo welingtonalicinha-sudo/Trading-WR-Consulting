@@ -4,7 +4,7 @@ window.onerror = function (m, s, l) {
   if (e) e.innerHTML = '<span class="err">Erro na página: ' + String(m).replace(/[<>&]/g, '') + ' (linha ' + l + '). Me mande um print desta mensagem.</span>';
 };
 {
-const TABS = ['resumo','aval','favs','spot','perp','funding','social','notas'];
+const TABS = ['resumo','aval','mercado','favs','spot','perp','funding','social','notas'];
 const TFS = ['5m','15m','1h','2h','4h','1d','1w','1M'];
 const EMAS = [{p:9,c:'#f0b90b'},{p:21,c:'#58a6ff'},{p:50,c:'#d2a8ff'},{p:200,c:'#ff7b72'}];
 const EXS = ['Binance','OKX','Bybit','Bitget','Gate','MEXC'];
@@ -681,6 +681,7 @@ function setTab(t, fromHash) {
   if ((t === 'aval' || t === 'resumo' || t === 'social') && (!D.eval || D.eval.sym !== st.sym)) setTimeout(() => { if (!D.eval || D.eval.sym !== st.sym) loadEval(); }, t === 'aval' ? 0 : 2500);
   if (t === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
   if (t === 'notas') drawSync();
+  if (t === 'mercado') loadMarket();
   try { sideCheck(); } catch (e) {}
   if (t === 'funding' && !R.at) loadRadar();
   if (!fromHash && location.hash !== '#' + t) { try { history.replaceState(null, '', '#' + t); } catch (e) {} }
@@ -1269,7 +1270,7 @@ function indChips() {
   $('indChips').innerHTML = st.inds.map(x => `<span class="ichip"><button data-ind-cfg="${x.id}" title="Configurar"><i style="background:${x.c ? esc(x.c) : 'var(--muted)'}"></i>${esc(indLabel(x))} <span aria-hidden="true">⚙</span></button><button data-ind-rm="${x.id}" aria-label="Remover ${esc(indLabel(x))}" title="Remover">×</button></span>`).join('');
   $('indBtn').textContent = 'Indicadores' + (st.inds.length ? ' · ' + st.inds.length : '');
 }
-const POP = {ind:false, mdl:false, pos:false, cfg:null};
+const POP = {ind:false, mdl:false, pos:false, ask:false, cfg:null};
 function drawIndPop() {
   const cfgRow = x => { const d = IND[x.t];
     const fields = d.params.map(q => q.opts ? `<label>${q.l} <select data-ind-p="${q.k}">${q.opts.map(([v, l]) => `<option value="${v}"${x.p[q.k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`
@@ -1445,15 +1446,15 @@ function drawModels() {
   if (vr) { try { chart.timeScale().setVisibleLogicalRange(vr); } catch (e) {} }
   mdlCount(); sideCheck();
 }
-function openPop(w) { closePops(); POP[w] = true; $(w + 'Pop').hidden = false; $(w + 'Btn').classList.add('open'); if (w === 'ind') drawIndPop(); else if (w === 'pos') drawPosPop(); else drawMdlPop(); }
-function closePops() { ['ind', 'mdl', 'pos'].forEach(w => { POP[w] = false; $(w + 'Pop').hidden = true; $(w + 'Btn').classList.remove('open'); }); }
+function openPop(w) { closePops(); POP[w] = true; $(w + 'Pop').hidden = false; $(w + 'Btn').classList.add('open'); if (w === 'ind') drawIndPop(); else if (w === 'pos') drawPosPop(); else if (w === 'ask') drawAskPop(); else drawMdlPop(); }
+function closePops() { ['ind', 'mdl', 'pos', 'ask'].forEach(w => { POP[w] = false; $(w + 'Pop').hidden = true; $(w + 'Btn').classList.remove('open'); }); }
 $('indBtn').addEventListener('click', () => POP.ind ? closePops() : openPop('ind'));
 $('mdlBtn').addEventListener('click', () => POP.mdl ? closePops() : openPop('mdl'));
 $('indPop').addEventListener('click', onIndClick); $('indChips').addEventListener('click', onIndClick);
 $('indPop').addEventListener('change', onIndInput);
 $('mdlPop').addEventListener('click', e => { if (e.target.closest('button[data-close]')) closePops(); });
 $('mdlPop').addEventListener('change', onMdlChange);
-document.addEventListener('click', e => { if (!POP.ind && !POP.mdl && !POP.pos) return; const path = e.composedPath ? e.composedPath() : []; if (['indPop','mdlPop','posPop','indBtn','mdlBtn','posBtn','indChips','posBox'].some(id => path.includes($(id)))) return; closePops(); });
+document.addEventListener('click', e => { if (!POP.ind && !POP.mdl && !POP.pos && !POP.ask) return; const path = e.composedPath ? e.composedPath() : []; if (['indPop','mdlPop','posPop','askPop','indBtn','mdlBtn','posBtn','askBtn','indChips','posBox'].some(id => path.includes($(id)))) return; closePops(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closePops(); });
 
 /* ---------- entradas (anotação das posições, não envia ordem) ---------- */
@@ -1842,6 +1843,109 @@ function drawEval(T) {
 $('evBox').addEventListener('click', e => { if (e.target.closest('#evGo')) loadEval(true); });
 document.addEventListener('click', e => { const b = e.target.closest('button.link[data-tab]'); if (b) { setTab(b.dataset.tab); scrollTo({top:0, behavior:'smooth'}); } });
 
+/* ---------- aba Mercado: sentimento geral, atualizado ---------- */
+const MK = {at:0, busy:false};
+async function loadMarket(force) {
+  if (MK.busy) return; if (!force && MK.at && Date.now() - MK.at < 3*60e3) { drawMarket(); return; }
+  MK.busy = true; MK.errs = {}; drawMarket();
+  const tasks = {
+    fng:getJSON('https://api.alternative.me/fng/?limit=31').then(j => (j.data || []).map(x => ({v:num(x.value), t:num(x.timestamp)*1000, c:x.value_classification}))),
+    glob:getJSON('https://api.coingecko.com/api/v3/global').then(j => { const d = j.data || {}; return {mcap:num(d.total_market_cap && d.total_market_cap.usd), vol:num(d.total_volume && d.total_volume.usd), chg:num(d.market_cap_change_percentage_24h_usd), btcD:num(d.market_cap_percentage && d.market_cap_percentage.btc), ethD:num(d.market_cap_percentage && d.market_cap_percentage.eth), src:'CoinGecko'}; })
+      .catch(async e => { const j = await cmcData(); if (j.glob) return {...j.glob, src:'cópia do robô'}; throw e; }),
+    tk:getJSON('https://fapi.binance.com/fapi/v1/ticker/24hr').then(a => a.filter(x => /USDT$/.test(x.symbol)).map(x => ({s:x.symbol.replace(/USDT$/, ''), p:num(x.lastPrice), chg:chgOf(num(x.lastPrice), num(x.openPrice)), v:num(x.quoteVolume)}))),
+    fund:getJSON('https://fapi.binance.com/fapi/v1/premiumIndex').then(a => a.filter(x => /USDT$/.test(x.symbol)).map(x => ({s:x.symbol.replace(/USDT$/, ''), f:num(x.lastFundingRate)}))),
+    oi:Promise.all(['BTC', 'ETH'].map(s => getJSON(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${s}USDT&period=1h&limit=25`).then(h => ({s, now:num(h[h.length - 1].sumOpenInterestValue), d:num(h[0].sumOpenInterestValue)})))),
+    ls:getJSON('https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=BTCUSDT&period=1h&limit=1').then(a => num(a[0].longAccount)),
+    mk:(async () => { try { const j = await cmcData(); if (j.cg && j.cg.markets) return {list:j.cg.markets.map(c => ({s:c[0], rank:c[2], vol:c[3], mcap:c[4], c24:c[5], c7:c[6], c30:c[7]})), trend:(j.cg.trend || []).map(t => t[0]), at:j.cg.at}; } catch (e) {} return null; })()
+  };
+  const keys = Object.keys(tasks), res = await Promise.allSettled(Object.values(tasks));
+  res.forEach((r, i) => { if (r.status === 'fulfilled') MK[keys[i]] = r.value; else MK.errs[keys[i]] = r.reason && r.reason.message || 'erro'; });
+  MK.at = Date.now(); MK.busy = false; drawMarket();
+}
+const fngPt = v => v == null ? '—' : v < 25 ? 'medo extremo' : v < 45 ? 'medo' : v <= 55 ? 'neutro' : v <= 75 ? 'ganância' : 'ganância extrema';
+function marketText() {
+  const out = [], F = MK.fng, G = MK.glob, T = MK.tk || [], btc = T.find(x => x.s === 'BTC'), eth = T.find(x => x.s === 'ETH');
+  if (F && F.length) { const n = F[0].v, w = F[7] && F[7].v; out.push(`O índice de medo e ganância está em <b>${n}</b> (${fngPt(n)})${w != null ? `, ${n > w ? 'subiu' : n < w ? 'caiu' : 'igual'} desde ${w} há 7 dias` : ''}.`); }
+  if (btc) out.push(`O BTC está em <b>${usd2m(btc.p)}</b>, <span class="${cls(btc.chg)}">${pct(btc.chg, 1)}</span> em 24h${eth ? `; o ETH ${pct(eth.chg, 1)}` : ''}.`);
+  if (G && G.mcap) out.push(`O mercado todo vale ${usd(G.mcap)}${G.chg != null ? `, <span class="${cls(G.chg/100)}">${pct(G.chg/100, 1)}</span> em 24h` : ''}, com dominância do BTC em ${br(G.btcD.toFixed(1))}%.`);
+  const fb = (MK.fund || []).find(x => x.s === 'BTC');
+  if (fb) out.push(fb.f > 0.0003 ? 'O funding do BTC está alto: muitos comprados alavancados pagando, risco de queda rápida.' : fb.f < -0.0001 ? 'O funding do BTC está negativo: os vendidos pagam, o que pode alimentar uma alta rápida.' : 'O funding do BTC está neutro: ninguém muito apertado.');
+  const alt = altSeason();
+  if (alt) out.push(`${br((alt.share*100).toFixed(0))}% das ${alt.n} maiores altcoins subiram mais que o BTC em 30 dias: ${alt.share >= 0.75 ? 'temporada de altcoins.' : alt.share >= 0.5 ? 'altcoins ganhando força.' : 'o BTC segue mais forte que as altcoins.'}`);
+  return out;
+}
+function altSeason() {
+  const L = MK.mk && MK.mk.list; if (!L) return null; const b = L.find(x => x.s === 'BTC'); if (!b || b.c30 == null) return null;
+  const alts = L.filter(x => x.s !== 'BTC' && !STABLE.has(x.s) && x.c30 != null && x.mcap).sort((a, z) => z.mcap - a.mcap).slice(0, 50);
+  return alts.length ? {share:alts.filter(x => x.c30 > b.c30).length/alts.length, n:alts.length} : null;
+}
+const usd2m = v => v == null ? '—' : '$' + br(v >= 1000 ? Math.round(v).toLocaleString('pt-BR') : px(v));
+function drawMarket() {
+  const box = $('mkBox'); if (!box) return;
+  if (!MK.at) { box.innerHTML = '<div class="dim">Buscando o mercado…</div>'; return; }
+  const F = MK.fng, G = MK.glob, T = MK.tk || [], btc = T.find(x => x.s === 'BTC'), eth = T.find(x => x.s === 'ETH');
+  const fb = (MK.fund || []).find(x => x.s === 'BTC'), fe = (MK.fund || []).find(x => x.s === 'ETH'), oiB = (MK.oi || []).find(x => x.s === 'BTC'), oiE = (MK.oi || []).find(x => x.s === 'ETH');
+  const liquid = T.filter(x => x.v > 20e6 && !STABLE.has(x.s)), up = liquid.filter(x => x.chg > 0).sort((a, z) => z.chg - a.chg).slice(0, 5), dn = liquid.filter(x => x.chg < 0).sort((a, z) => a.chg - z.chg).slice(0, 5);
+  const breadth = liquid.length ? liquid.filter(x => x.chg > 0).length/liquid.length : null, alt = altSeason();
+  const fngBar = F && F.length ? `<div class="fng"><div class="fngBar"><i style="left:${F[0].v}%"></i></div><div class="fngLbl"><span>medo extremo</span><span>neutro</span><span>ganância extrema</span></div><div class="fngHist">${F.slice(0, 30).reverse().map(x => `<em title="${new Date(x.t).toLocaleDateString('pt-BR')}: ${x.v}" style="height:${x.v}%;background:${x.v < 45 ? 'var(--down)' : x.v > 55 ? 'var(--up)' : 'var(--muted)'}"></em>`).join('')}</div><div class="dim">últimos 30 dias</div></div>` : '';
+  const li = (x, c) => `<li><button data-sym="${esc(x.s)}">${esc(x.s)}</button> <b class="${c}">${pct(x.chg, 1)}</b> <span class="dim">${usd(x.v)}</span></li>`;
+  const errs = Object.entries(MK.errs || {}).map(([k, m]) => ({fng:'Medo e ganância', glob:'Mercado total', tk:'Binance', fund:'Funding', oi:'Open interest', ls:'Long/short'}[k] || k) + ': ' + m);
+  box.innerHTML = `<div class="evHead"><div class="dim">Atualizado às ${new Date(MK.at).toLocaleTimeString('pt-BR')}${MK.busy ? ' · atualizando…' : ''}</div><button id="mkGo">Atualizar</button></div>` +
+    `<div class="evMini">${marketText().join(' ') || 'Esperando os dados…'}</div>` +
+    `<div class="kpis">${kpi('Medo e ganância', F && F.length ? F[0].v : '—', F && F.length ? fngPt(F[0].v) + ' · alternative.me' : '', F && F.length ? (F[0].v < 45 ? 'neg' : F[0].v > 55 ? 'pos' : '') : '')}` +
+    kpi('BTC', btc ? usd2m(btc.p) : '—', btc ? pct(btc.chg, 2) + ' em 24h' : '', btc ? cls(btc.chg) : '') + kpi('ETH', eth ? usd2m(eth.p) : '—', eth ? pct(eth.chg, 2) + ' em 24h' : '', eth ? cls(eth.chg) : '') +
+    kpi('Mercado total', G ? usd(G.mcap) : '—', G && G.chg != null ? pct(G.chg/100, 1) + ' em 24h · ' + esc(G.src) : '', G ? cls(G.chg) : '') +
+    kpi('Dominância do BTC', G && G.btcD != null ? br(G.btcD.toFixed(1)) + '%' : '—', G && G.ethD != null ? 'ETH ' + br(G.ethD.toFixed(1)) + '%' : '') +
+    kpi('Altcoins x BTC (30 dias)', alt ? br((alt.share*100).toFixed(0)) + '%' : '—', alt ? `das ${alt.n} maiores bateram o BTC` : 'cópia do robô') +
+    kpi('Funding BTC', fb ? pct(fb.f, 4) : '—', fe ? 'ETH ' + pct(fe.f, 4) + ' · Binance' : 'Binance', fb ? cls(fb.f) : '') +
+    kpi('Open interest BTC', oiB ? usd(oiB.now) : '—', oiB && oiB.d ? pct(chgOf(oiB.now, oiB.d), 1) + ' em 24h · Binance' : '') +
+    kpi('Open interest ETH', oiE ? usd(oiE.now) : '—', oiE && oiE.d ? pct(chgOf(oiE.now, oiE.d), 1) + ' em 24h' : '') +
+    kpi('Long/short BTC (contas)', MK.ls != null ? br((MK.ls*100).toFixed(0)) + '% long' : '—', 'Binance') +
+    kpi('Perpétuos subindo', breadth != null ? br((breadth*100).toFixed(0)) + '%' : '—', breadth != null ? `de ${liquid.length} com mais de US$ 20 mi de volume` : '', breadth != null ? (breadth > 0.6 ? 'pos' : breadth < 0.4 ? 'neg' : '') : '') + '</div>' +
+    fngBar +
+    `<div class="rk"><div class="rkc"><h3>Maiores altas 24h</h3><div class="note">perpétuos da Binance com mais de US$ 20 mi de volume</div><ol>${up.map(x => li(x, 'pos')).join('') || '<li class="dim">Sem dados.</li>'}</ol></div>` +
+    `<div class="rkc"><h3>Maiores quedas 24h</h3><div class="note">perpétuos da Binance com mais de US$ 20 mi de volume</div><ol>${dn.map(x => li(x, 'neg')).join('') || '<li class="dim">Sem dados.</li>'}</ol></div>` +
+    (MK.mk && MK.mk.trend && MK.mk.trend.length ? `<div class="rkc"><h3>Mais buscados</h3><div class="note">CoinGecko, últimas 24h (cópia do robô)</div><div class="chips">${MK.mk.trend.slice(0, 10).map(s => `<button data-sym="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>` : '') + '</div>' +
+    (errs.length ? `<div class="note">Não respondeu agora: ${esc(errs.join(' · '))}.</div>` : '') +
+    `<div class="note">Liquidações do mercado todo não entram: as fontes que somam todas as corretoras (como a CoinGlass) pedem chave paga. Leitura automática dos números, não recomendação.</div>`;
+}
+$('mkBox').addEventListener('click', e => { if (e.target.closest('#mkGo')) { loadMarket(true); return; } const b = e.target.closest('button[data-sym]'); if (b) { setTab('resumo'); setSym(b.dataset.sym); scrollTo({top:0, behavior:'smooth'}); } });
+
+/* ---------- pedir avaliação ao Claude: monta o pedido com os dados do painel ---------- */
+function snapshotText(q) {
+  const T = totals(), X = D.extras, k = D.candles, c = k.map(x => x.close), last = k[k.length - 1];
+  const r14 = rsi(c, 14), r7 = rsi(c, 7), e21 = ema(c, 21), e50 = ema(c, 50), L = [];
+  L.push(q.trim() || `Faça uma avaliação técnica de ${st.sym} agora.`);
+  L.push('', `Dados do meu painel em ${new Date().toLocaleString('pt-BR')}:`);
+  L.push(`- ${st.sym}: preço ${px(T.price)} (${pct(T.chg, 2)} em 24h, ${T.src}).`);
+  L.push(`- Volume 24h: spot ${usd(T.sv)}, perpétuo ${usd(T.pv)}${T.sv && T.pv ? ' (' + br((T.pv/T.sv).toFixed(1)) + 'x o spot)' : ''}. Open interest ${usd(T.oi)}${X.oiChg != null ? ' (' + pct(X.oiChg, 1) + ' em 24h)' : ''}. Funding médio ${pct(T.wf, 4)}${X.longAcc != null ? '. Contas long: ' + br((X.longAcc*100).toFixed(0)) + '%' : ''}.`);
+  if (last) L.push(`- Gráfico ${D.chartEx || st.ex} ${st.tf}: RSI 14 ${r14[r14.length-1] != null ? br(r14[r14.length-1].toFixed(0)) : '—'}, RSI 7 ${r7[r7.length-1] != null ? br(r7[r7.length-1].toFixed(0)) : '—'}; preço ${e21[e21.length-1] != null ? (last.close > e21[e21.length-1] ? 'acima' : 'abaixo') + ' da EMA 21' : ''}${e50[e50.length-1] != null ? ' e ' + (last.close > e50[e50.length-1] ? 'acima' : 'abaixo') + ' da EMA 50' : ''}.`);
+  try { if (st.mdl && st.mdl.wyk) { const W = wyckoff(k, st.wykN || 60, st.wykMode || 'auto'); if (!W.err) L.push(`- Wyckoff do painel (${W.dir === 'dist' ? 'distribuição' : 'acumulação'}, ${W.N} candles): ${W.phase} Suporte ${px(W.S)}, resistência ${px(W.R)}, invalidação ${px(W.inv)}.`); } } catch (e) {}
+  try { const E = D.eval; if (E && E.sym === st.sym && !E.loading) { const V = evalVerdict(evalItems(T)); L.push(`- Avaliação do painel: ${V.v === 'bad' ? 'reprovado' : V.v === 'att' ? 'atenção' : V.v === 'ok' ? 'aprovado' : 'incompleta'} (${V.c.ok} aprovados, ${V.c.att} atenção, ${V.c.bad} reprovados).`); } } catch (e) {}
+  const P = myPos(); if ($('askPos') && $('askPos').checked && P.length) P.forEach(p => { const cc = posCalc(p, T.price); L.push(`- Minha posição: ${posName(p)}, entrada ${px(p.entry)}, aporte US$ ${br(p.amt.toFixed(2))}, resultado ${usd2(cc.pl)} (${pct(cc.plPct, 1)})${cc.liq ? ', liquidação aprox. ' + px(cc.liq) : ''}.`); });
+  if (MK.fng && MK.fng.length) L.push(`- Mercado: medo e ganância ${MK.fng[0].v} (${fngPt(MK.fng[0].v)}).`);
+  return L.join('\n');
+}
+function drawAskPop() {
+  const has = myPos().length;
+  $('askPop').innerHTML = `<div class="popHead"><b>Pedir avaliação ao Claude</b><button data-close>Fechar</button></div>` +
+    `<label class="dim">Sua pergunta<textarea id="askQ" rows="3">${esc(`Faça uma avaliação técnica de ${st.sym} agora${has ? ', considerando minha posição' : ''}.`)}</textarea></label>` +
+    (has ? `<label class="mrow"><input type="checkbox" id="askPos" checked> Incluir minhas entradas em ${esc(st.sym)}</label>` : '') +
+    `<div class="row" style="margin:6px 0"><button id="askCopy" class="on">Copiar pedido</button><a class="btnlink" href="https://claude.ai/messages" target="_blank" rel="noopener noreferrer">Abrir o Claude</a></div><div id="askMsg" class="dim"></div>` +
+    `<details><summary class="dim">Ver o que vai no pedido</summary><pre id="askPrev" class="askPrev"></pre></details>` +
+    `<div class="note">Copie, abra o Claude e cole na conversa: eu respondo lá, com os dados do painel e o que eu já sei de você. A resposta ainda não aparece aqui dentro, porque uma página publicada no GitHub não consegue falar comigo sem uma chave paga da API.</div>`;
+  $('askPrev').textContent = snapshotText($('askQ').value);
+}
+$('askBtn').addEventListener('click', () => POP.ask ? closePops() : openPop('ask'));
+$('askPop').addEventListener('input', () => { if ($('askPrev')) $('askPrev').textContent = snapshotText($('askQ').value); });
+$('askPop').addEventListener('change', () => { if ($('askPrev')) $('askPrev').textContent = snapshotText($('askQ').value); });
+$('askPop').addEventListener('click', e => {
+  if (e.target.closest('button[data-close]')) { closePops(); return; }
+  if (e.target.closest('#askCopy')) { const t = snapshotText($('askQ').value), ok = () => { $('askMsg').textContent = 'Pedido copiado. Abra o Claude e cole na conversa.'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, () => { $('askMsg').textContent = 'Não consegui copiar sozinho: abra "Ver o que vai no pedido", selecione o texto e copie.'; });
+    else $('askMsg').textContent = 'Não consegui copiar sozinho: abra "Ver o que vai no pedido", selecione o texto e copie.'; }
+});
+
 indChips(); mdlCount();
 try { sideCheck(); } catch (e) {}
 
@@ -1859,7 +1963,8 @@ if (st.tab === 'resumo' || st.tab === 'aval' || st.tab === 'social') setTimeout(
 if (st.tab === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
 favBtn();
 if (st.tab === 'funding') loadRadar();
+if (st.tab === 'mercado') loadMarket();
 setInterval(() => { document.querySelectorAll('td[data-next]').forEach(td => { td.textContent = countdown(num(td.dataset.next)); }); }, 1000);
 setInterval(() => { if (!document.hidden) { loadCandles(true); loadRows(); } }, 30000);
-setInterval(() => { if (!document.hidden) { loadExtras(); if (st.tab === 'funding') loadRadar(); if (st.tab === 'social') loadRank(); } }, 60000);
+setInterval(() => { if (!document.hidden) { loadExtras(); if (st.tab === 'mercado') loadMarket(true); if (st.tab === 'funding') loadRadar(); if (st.tab === 'social') loadRank(); } }, 60000);
 }
