@@ -253,3 +253,10 @@ body.fsOn{overflow:hidden}
 #chartBox.fs .chartSide,#chartBox.fs #askWrap{display:none!important}
 #chartBox.fs .chartMain,#chartBox.fs #chartWrap{width:100%}
 #chartBox.fs #chartNote{display:none}
+#plTags{position:absolute;inset:0;pointer-events:none;z-index:4}
+.plTag{position:absolute;padding:3px 8px;border-radius:4px;color:#fff;font-size:12px;line-height:1.3;font-variant-numeric:tabular-nums;text-align:right;box-shadow:0 1px 6px rgba(0,0,0,.4)}
+.plTag.up{background:rgba(38,166,154,.92)}
+.plTag.dn{background:rgba(239,83,80,.92)}
+.plTag b{font-size:13px}
+.plTag i{display:block;font-style:normal;font-size:10px;opacity:.85}
+#chartBox.fs .plTag{font-size:14px}#chartBox.fs .plTag b{font-size:16px}

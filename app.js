@@ -2074,6 +2074,19 @@ function cdTick() {
   el.style.right = '0px'; el.style.width = w + 'px'; el.hidden = false;
 }
 setInterval(cdTick, 1000);
+/* etiqueta de lucro ou prejuízo logo abaixo da linha de cada entrada, no próprio gráfico */
+function plTags() {
+  const box = $('plTags'); if (!box) return;
+  const k = D.candles, list = myPos();
+  if (!cs || !k.length || !list.length || !['resumo','spot','perp'].includes(st.tab)) { if (box.innerHTML) box.innerHTML = ''; return; }
+  const price = k[k.length - 1].close, H = $('chart').clientHeight;
+  let w = 72; try { w = chart.priceScale('right').width() || 72; } catch (e) {}
+  box.innerHTML = list.map(p => { const c = posCalc(p, price); let y = null; try { y = cs.priceToCoordinate(p.entry); } catch (e) {}
+    if (y == null || c.pl == null) return '';
+    const top = Math.min(Math.max(4, y + 11), H - 40);
+    return `<div class="plTag ${c.pl >= 0 ? 'up' : 'dn'}" style="top:${Math.round(top)}px;right:${w + 4}px"><b>${c.pl >= 0 ? '+' : '-'}US$ ${br(Math.abs(c.pl).toFixed(2))}</b> <span>${pct(c.plPct, 1)}</span><i>${esc(posName(p))}</i></div>`; }).join('');
+}
+setInterval(plTags, 1000);
 
 /* ---------- alertas de preço (notificação neste aparelho; opcional: app ntfy e servidor grátis) ---------- */
 const saveAL = () => { try { localStorage.setItem('alerts', JSON.stringify(ALR)); } catch (e) {} cloudPush(); alCount(); };
