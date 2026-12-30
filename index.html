@@ -6,7 +6,7 @@
 <title>Painel de trading</title>
 <meta name="theme-color" content="#0d1117">
 <meta http-equiv="Cache-Control" content="no-cache">
-<link rel="stylesheet" href="style.css?v=20261230c">
+<link rel="stylesheet" href="style.css?v=20261230e">
 </head>
 <body>
 <header>
@@ -47,7 +47,7 @@
         <div class="popWrap"><button id="indBtn" aria-haspopup="true">Indicadores</button><div id="indPop" class="pop" hidden></div></div>
         <div class="popWrap"><button id="mdlBtn" aria-haspopup="true">Modelos</button><div id="mdlPop" class="pop" hidden></div></div>
         <div class="popWrap"><button id="posBtn" aria-haspopup="true">Entrada</button><div id="posPop" class="pop" hidden></div></div>
-        <div class="popWrap right"><button id="askBtn" aria-haspopup="true">Pedir avaliação</button><div id="askPop" class="pop" hidden></div></div>
+        <span id="askSlot"></span><div class="popWrap right" id="askWrap"><button id="askBtn" aria-haspopup="true">Pedir avaliação</button><div id="askPop" class="pop" hidden></div></div>
         <label id="wykNBox" hidden class="dim"><select id="wykMode" aria-label="Tipo de Wyckoff"><option value="auto">Wyckoff automático</option><option value="acc">Acumulação</option><option value="dist">Distribuição</option></select> Faixa: <input id="wykN" type="number" min="20" max="400" step="5" value="60" aria-label="Candles na faixa"> candles</label>
       </div>
       <div id="indChips" class="ichips"></div>
@@ -57,6 +57,7 @@
           <div class="note" id="chartNote"></div>
         </div>
         <div class="chartSide">
+          <div id="askRow"></div>
           <div id="posBox" hidden></div>
           <div id="sideResumo"></div>
           <div id="wyk" hidden></div>
@@ -148,6 +149,6 @@
 </div>
 
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
-<script src="app.js?v=20261230c"></script>
+<script src="app.js?v=20261230e"></script>
 </body>
 </html>

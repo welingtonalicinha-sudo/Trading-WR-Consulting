@@ -204,3 +204,11 @@ a.btnlink{display:inline-flex;align-items:center;min-height:40px;padding:6px 12p
 #cdown.dn{background:rgba(239,83,80,.85)}
 .popWrap.right{margin-left:auto}
 .popWrap.right .pop{left:auto;right:0}
+#askA{width:100%;margin-top:4px}
+.avItem{border-top:1px solid var(--line);padding:6px 0}
+.avItem summary{cursor:pointer;font-size:13px}
+.avTxt{white-space:pre-wrap;font-size:13px;margin:6px 0;max-height:260px;overflow:auto}
+#askPop{max-height:80vh;overflow:auto}
+#askRow{display:flex;justify-content:flex-end;flex-direction:column;align-items:flex-end;margin-bottom:8px}
+#askRow .popWrap{margin-left:0;width:100%;display:flex;flex-direction:column;align-items:flex-end}
+#askRow .pop{position:static;width:100%;max-width:none;margin-top:6px;max-height:none}

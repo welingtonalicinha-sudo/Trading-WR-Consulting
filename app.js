@@ -1461,6 +1461,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closePops();
 let POS = {};
 try { POS = JSON.parse(localStorage.getItem('pos') || '{}') || {}; } catch (e) { POS = {}; }
 const savePos = () => { try { localStorage.setItem('pos', JSON.stringify(POS)); } catch (e) {} };
+let AV = {}; try { AV = JSON.parse(localStorage.getItem('aval') || '{}') || {}; } catch (e) { AV = {}; }
+const saveAV = () => { try { localStorage.setItem('aval', JSON.stringify(AV)); } catch (e) {} };
 const myPos = () => POS[st.sym] || [];
 let posLines = [], posEdit = null;
 const liqOf = p => { if (p.mkt !== 'perp' || !(p.lev > 1)) return null; const m = 0.005; return p.side === 'short' ? p.entry*(1 + 1/p.lev - m) : p.entry*(1 - 1/p.lev + m); };
@@ -1537,7 +1539,7 @@ function exportData() {
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('notas-')) { const v = localStorage.getItem(k); if (v) notes[k.slice(6)] = v; } } } catch (e) {}
   const cfg = {}; CFG_KEYS.forEach(k => { if (st[k] !== undefined) cfg[k] = st[k]; });
   let radar = null; try { radar = JSON.parse(localStorage.getItem('radar-cfg') || 'null'); } catch (e) {}
-  return {app:'painel-trading', v:1, at:new Date().toISOString(), pos:POS, favs:FAVS, cfg, notes, radar};
+  return {app:'painel-trading', v:1, at:new Date().toISOString(), pos:POS, favs:FAVS, cfg, notes, radar, aval:AV};
 }
 const toCode = o => 'PAINEL1:' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
 function fromCode(txt) {
@@ -1583,6 +1585,9 @@ function syncApply(replace) {
       localStorage.setItem(k, !cur || replace || cur === txt ? txt : cur.includes(txt) ? cur : cur + '\n\n--- importado ---\n' + txt); });
     if (replace && o.cfg) { const cur = JSON.parse(localStorage.getItem('painel3') || '{}'); CFG_KEYS.forEach(k => { if (o.cfg[k] !== undefined) cur[k] = o.cfg[k]; }); localStorage.setItem('painel3', JSON.stringify(cur)); }
     if (replace && o.radar) localStorage.setItem('radar-cfg', JSON.stringify(o.radar));
+    { const av = replace ? {} : JSON.parse(localStorage.getItem('aval') || '{}') || {};
+      Object.entries(o.aval || {}).forEach(([sym, list]) => { if (!Array.isArray(list)) return; const cur = av[sym] || []; list.forEach(a => { if (a && a.id && typeof a.a === 'string' && !cur.some(x => x.id === a.id)) cur.push(a); }); cur.sort((x, y) => x.t - y.t); if (cur.length) av[sym] = cur.slice(-50); });
+      localStorage.setItem('aval', JSON.stringify(av)); }
   } catch (e) { $('sxPrev').innerHTML = '<div class="err">Não consegui salvar os dados neste navegador.</div>'; return; }
   $('sxPrev').innerHTML = '<div class="pos">Importado. Recarregando o painel…</div>';
   setTimeout(() => location.reload(), 700);
@@ -1610,7 +1615,11 @@ function placeResumo() {
   if (body.parentNode !== target) target.appendChild(body);
   document.body.classList.toggle('wideResumo', !!side);
 }
-function sideCheck() { placeResumo(); const any = ['posBox','wyk','mdl'].some(id => !$(id).hidden) || document.body.classList.contains('wideResumo'); $('chartGrid').classList.toggle('noside', !any); }
+function sideCheck() { placeResumo(); const any = ['posBox','wyk','mdl'].some(id => !$(id).hidden) || document.body.classList.contains('wideResumo'); $('chartGrid').classList.toggle('noside', !any);
+  const inSide = any && window.matchMedia && window.matchMedia('(min-width:1280px)').matches, tgt = inSide ? $('askRow') : $('askSlot').parentNode;
+  if (inSide) { if ($('askWrap').parentNode !== tgt) tgt.appendChild($('askWrap')); } else if ($('askWrap').previousSibling !== $('askSlot')) $('askSlot').after($('askWrap'));
+  $('askRow').hidden = !inSide; }
+if (window.matchMedia) { const q = window.matchMedia('(min-width:1280px)'), f = () => { try { sideCheck(); } catch (e) {} }; if (q.addEventListener) q.addEventListener('change', f); else if (q.addListener) q.addListener(f); }
 if (WIDE) { const f = () => { try { sideCheck(); } catch (e) {} }; if (WIDE.addEventListener) WIDE.addEventListener('change', f); else if (WIDE.addListener) WIDE.addListener(f); }
 
 /* ---------- avaliação do token (checklist do guia de treinamento) ---------- */
@@ -1926,6 +1935,14 @@ function snapshotText(q) {
   if (MK.fng && MK.fng.length) L.push(`- Mercado: medo e ganância ${MK.fng[0].v} (${fngPt(MK.fng[0].v)}).`);
   return L.join('\n');
 }
+/* respostas do Claude coladas de volta, guardadas por token neste navegador */
+let askLastQ = '';
+function askHist() {
+  const L = (AV[st.sym] || []).slice().reverse();
+  if (!L.length) return '<div class="dim">Nenhuma avaliação guardada para ' + esc(st.sym) + ' ainda.</div>';
+  return L.map((a, i) => `<details class="avItem"${i ? '' : ' open'}><summary><b>${esc(new Date(a.t).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}))}</b>${a.px ? ' · preço ' + px(a.px) : ''}${a.q ? ' · <span class="dim">' + esc(a.q.slice(0, 60)) + (a.q.length > 60 ? '…' : '') + '</span>' : ''}</summary><div class="avTxt">${esc(a.a)}</div><button class="link" data-avdel="${esc(a.id)}">Apagar</button></details>`).join('');
+}
+function drawAskHist() { if ($('askHist')) $('askHist').innerHTML = askHist(); }
 function drawAskPop() {
   const has = myPos().length;
   $('askPop').innerHTML = `<div class="popHead"><b>Pedir avaliação ao Claude</b><button data-close>Fechar</button></div>` +
@@ -1933,7 +1950,10 @@ function drawAskPop() {
     (has ? `<label class="mrow"><input type="checkbox" id="askPos" checked> Incluir minhas entradas em ${esc(st.sym)}</label>` : '') +
     `<div class="row" style="margin:6px 0"><button id="askCopy" class="on">Copiar pedido</button><a class="btnlink" href="https://claude.ai/messages" target="_blank" rel="noopener noreferrer">Abrir o Claude</a></div><div id="askMsg" class="dim"></div>` +
     `<details><summary class="dim">Ver o que vai no pedido</summary><pre id="askPrev" class="askPrev"></pre></details>` +
-    `<div class="note">Copie, abra o Claude e cole na conversa: eu respondo lá, com os dados do painel e o que eu já sei de você. A resposta ainda não aparece aqui dentro, porque uma página publicada no GitHub não consegue falar comigo sem uma chave paga da API.</div>`;
+    `<label class="dim" style="display:block;margin-top:10px">Resposta do Claude (cole aqui)<textarea id="askA" rows="4" placeholder="Copie a minha resposta no chat e cole aqui"></textarea></label>` +
+    `<div class="row" style="margin:6px 0"><button id="askPaste">Colar</button><button id="askSave" class="on">Guardar resposta</button></div><div id="askMsg2" class="dim"></div>` +
+    `<h3 style="margin:10px 0 4px;font-size:14px">Avaliações de ${esc(st.sym)}</h3><div id="askHist">${askHist()}</div>` +
+    `<div class="note">Copie o pedido, abra o Claude e cole na conversa. Eu respondo lá, com os dados do painel e o que eu já sei de você. Depois copie a resposta e cole acima: ela fica guardada com data, hora e preço neste navegador, e vai junto no código de Exportar da aba Notas.</div>`;
   $('askPrev').textContent = snapshotText($('askQ').value);
 }
 $('askBtn').addEventListener('click', () => POP.ask ? closePops() : openPop('ask'));
@@ -1941,7 +1961,13 @@ $('askPop').addEventListener('input', () => { if ($('askPrev')) $('askPrev').tex
 $('askPop').addEventListener('change', () => { if ($('askPrev')) $('askPrev').textContent = snapshotText($('askQ').value); });
 $('askPop').addEventListener('click', e => {
   if (e.target.closest('button[data-close]')) { closePops(); return; }
-  if (e.target.closest('#askCopy')) { const t = snapshotText($('askQ').value), ok = () => { $('askMsg').textContent = 'Pedido copiado. Abra o Claude e cole na conversa.'; };
+  const del = e.target.closest('[data-avdel]');
+  if (del) { AV[st.sym] = (AV[st.sym] || []).filter(a => a.id !== del.dataset.avdel); if (!AV[st.sym].length) delete AV[st.sym]; saveAV(); drawAskHist(); return; }
+  if (e.target.closest('#askPaste')) { if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(t => { $('askA').value = t; }, () => { $('askMsg2').textContent = 'O navegador não deixou colar pelo botão: toque na caixa e cole (Ctrl+V ou segure e Colar).'; }); else $('askMsg2').textContent = 'Toque na caixa e cole (Ctrl+V ou segure e Colar).'; return; }
+  if (e.target.closest('#askSave')) { const a = $('askA').value.trim(); if (!a) { $('askMsg2').textContent = 'Cole a resposta antes de guardar.'; return; }
+    const T = totals(); (AV[st.sym] = AV[st.sym] || []).push({id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: Date.now(), px: T.price || null, q: askLastQ || $('askQ').value.trim(), a});
+    if (AV[st.sym].length > 50) AV[st.sym] = AV[st.sym].slice(-50); saveAV(); $('askA').value = ''; $('askMsg2').textContent = 'Resposta guardada.'; drawAskHist(); return; }
+  if (e.target.closest('#askCopy')) { askLastQ = $('askQ').value.trim(); const t = snapshotText($('askQ').value), ok = () => { $('askMsg').textContent = 'Pedido copiado. Abra o Claude e cole na conversa.'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, () => { $('askMsg').textContent = 'Não consegui copiar sozinho: abra "Ver o que vai no pedido", selecione o texto e copie.'; });
     else $('askMsg').textContent = 'Não consegui copiar sozinho: abra "Ver o que vai no pedido", selecione o texto e copie.'; }
 });
