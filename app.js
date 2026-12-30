@@ -286,9 +286,16 @@ function zoomSave(r) {
   }, 700);
 }
 function legend(d) {
-  const k = d || D.candles[D.candles.length-1]; if (!k) { $('legend').textContent = ''; return; }
-  const ch = chgOf(k.close, k.open);
-  $('legend').innerHTML = `<b>${esc(st.sym)}/USDT</b> ${esc(D.chartEx || st.ex)} ${mkt() === 'perp' ? 'perpétuo' : 'spot'} · ${st.tf} &nbsp; A ${px(k.open)} M ${px(k.high)} m ${px(k.low)} F <span class="${cls(ch)}">${px(k.close)} ${pct(ch)}</span>`;
+  let k = D.candles[D.candles.length-1];
+  if (d && d.time != null) k = D.candles.find(x => x.time + tz === d.time) || {...d, time:d.time - tz};
+  if (!k) { $('legend').textContent = ''; return; }
+  const ch = chgOf(k.close, k.open), amp = k.low > 0 ? (k.high - k.low)/k.low : null, pos = k.high > k.low ? (k.close - k.low)/(k.high - k.low) : null;
+  const dt = new Date(k.time*1000), intra = (TFSEC[st.tf] || 3600) < 86400;
+  const when = dt.toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit', year:'2-digit'}) + (intra ? ' ' + dt.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : '');
+  const it = (l, v, c) => `<span class="lg"><i>${l}</i> <b${c ? ' class="' + c + '"' : ''}>${v}</b></span>`;
+  $('legend').innerHTML = `<div><b>${esc(st.sym)}/USDT</b> ${esc(D.chartEx || st.ex)} ${mkt() === 'perp' ? 'perpétuo' : 'spot'} · ${st.tf} · <span class="dim">${when}</span></div>` +
+    `<div>${it('Abertura', px(k.open))}${it('Máxima', px(k.high))}${it('Mínima', px(k.low))}${it('Fechamento', px(k.close), cls(ch))}</div>` +
+    `<div>${it('Variação', pct(ch), cls(ch))}${it('Amplitude', amp != null ? br((amp*100).toFixed(2)) + '%' : '—')}${it('Fechou em', pos != null ? br((pos*100).toFixed(0)) + '% do range' : '—')}${k.vol != null ? it('Volume', usd(k.vol)) : ''}</div>`;
 }
 function drawChart(keep) {
   if (!chart) return;
