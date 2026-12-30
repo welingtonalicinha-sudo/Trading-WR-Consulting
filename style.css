@@ -228,3 +228,10 @@ a.btnlink{display:inline-flex;align-items:center;min-height:40px;padding:6px 12p
 .alMore label{display:block;font-size:12px;color:var(--muted);margin-top:8px}
 .alMore input{width:100%}
 .alMore .row{display:flex;gap:6px;align-items:center;margin-top:6px}
+.posOvBox summary{cursor:pointer;margin:4px 0}
+.ovRow{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.ovRow.cur{border-color:#f0b90b55}
+.ovSym{font-weight:700;font-size:15px}
+.ovBtns{margin-left:auto}
+#posPop{min-width:min(560px,94vw);max-height:85vh;overflow:auto}
+.ovLine{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0;font-size:14px}

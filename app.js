@@ -1501,7 +1501,7 @@ function drawPositions() {
   if (!cs) return;
   posLines.forEach(l => { try { cs.removePriceLine(l); } catch (e) {} }); posLines = [];
   const list = myPos(), k = D.candles, price = k.length ? k[k.length - 1].close : null;
-  $('posBtn').textContent = 'Entrada' + (list.length ? ' · ' + list.length : '');
+  { const n = allPos().length; $('posBtn').textContent = 'Entrada' + (n ? ' · ' + n : ''); }
   list.forEach(p => {
     const short = p.mkt === 'perp' && p.side === 'short', c = posCalc(p, price);
     posLines.push(cs.createPriceLine({price:p.entry, color:short ? '#ff7b72' : '#58a6ff', lineWidth:2, lineStyle:0, axisLabelVisible:true, title:'Entrada ' + (p.mkt === 'spot' ? 'spot' : (short ? 'short ' : 'long ') + br(p.lev) + 'x') + (c.plPct != null ? ' ' + pct(c.plPct, 1) : '')}));
@@ -1517,44 +1517,93 @@ function drawPositions() {
   $('posBox').innerHTML = `<h3>Minhas entradas em ${esc(st.sym)}</h3>` +
     `<div class="kpis">${kpi('Aporte total', usd2(tot))}${kpi('Preço atual', px(price), esc(D.chartEx || st.ex) + ' ' + (mkt() === 'perp' ? 'perpétuo' : 'spot'))}${kpi('Lucro ou prejuízo', usd2(totPl), pct(tot ? totPl/tot : null, 1) + ' sobre o aporte', cls(totPl))}${kpi('Valor agora', usd2(tot + totPl))}</div>` +
     `<div class="pcards">${rows}</div>` +
+    (() => { const T = posTotals(), others = new Set(allPos().map(x => x.sym)).size; return others > 1 ? `<div class="ovLine"><span>Todas as posições: <b>${T.n}</b> em ${others} tokens · <b class="${cls(T.pl)}">${usd2(T.pl)}</b> ${T.aport ? pct(T.pl/T.aport, 1) : ''}${T.miss ? ' <span class="dim">(sem preço de ' + T.miss + ' ainda)</span>' : ''}</span><button data-pos-all="1">Ver todas</button></div>` : ''; })() +
     `<div class="note">Só uma anotação neste navegador: não envia ordem e não conecta na corretora. Para levar para outro aparelho, use a aba Notas. O cálculo usa o preço do gráfico e não inclui taxas nem funding. A liquidação é aproximada, com margem isolada e 0,5% de manutenção; a da corretora pode ser um pouco diferente.</div>`;
   sideCheck();
 }
+/* todas as posições, de todos os tokens, como na corretora */
+let posEditSym = null;
+const allPos = () => Object.entries(POS).flatMap(([s, l]) => (Array.isArray(l) ? l : []).map(p => ({...p, sym:s})));
+const OVPX = {};
+function pxOf(sym) { if (sym === st.sym && D.candles.length) return D.candles[D.candles.length - 1].close; return (typeof ALPX !== 'undefined' && ALPX[sym]) || OVPX[sym] || null; }
+let ovBusy = false;
+async function ovPrices() {
+  if (ovBusy) return; ovBusy = true;
+  try { for (const s of [...new Set(allPos().map(p => p.sym))].filter(s => s !== st.sym)) { const v = await priceAny(s); if (v > 0) OVPX[s] = v; } }
+  catch (e) {} finally { ovBusy = false; if (POP.pos && $('posOv')) $('posOv').innerHTML = posOverviewHTML(); }
+}
+setInterval(() => { if (POP.pos && !document.hidden) ovPrices(); }, 10000);
+function posTotals() { let aport = 0, pl = 0, miss = 0; allPos().forEach(p => { const c = posCalc(p, pxOf(p.sym)); aport += p.amt; if (c.pl != null) pl += c.pl; else miss++; }); return {aport, pl, miss, n:allPos().length}; }
+function posOverviewHTML() {
+  const L = allPos(); if (!L.length) return '<div class="dim">Nenhuma posição anotada ainda.</div>';
+  const T = posTotals(), syms = new Set(L.map(p => p.sym)).size;
+  const rows = L.sort((a, z) => (z.sym === st.sym) - (a.sym === st.sym) || a.sym.localeCompare(z.sym) || a.at - z.at).map(p => { const price = pxOf(p.sym), c = posCalc(p, price);
+    return `<div class="ovRow${p.sym === st.sym ? ' cur' : ''}"><div class="phead"><span><button class="link ovSym" data-ovsym="${esc(p.sym)}" title="Abrir ${esc(p.sym)} no gráfico">${esc(p.sym)}</button> <span class="dim">${esc(posName(p))}</span></span><span class="${cls(c.pl)}"><b>${c.pl != null ? usd2(c.pl) : '…'}</b> ${c.plPct != null ? pct(c.plPct, 1) : ''}</span></div>` +
+      `<div class="pgrid"><span>Entrada <b>${px(p.entry)}</b></span><span>Agora <b>${price ? px(price) : '…'}</b></span><span>Aporte <b>${usd2(p.amt)}</b></span>${c.liq ? `<span>Liquidação <b>${px(c.liq)}</b>${c.liqDist != null ? ' <span class="dim">(' + pct(c.liqDist, 1) + ')</span>' : ''}</span>` : ''}` +
+      `<span class="ovBtns"><button class="link" data-ovedit="${esc(p.id)}" data-sym="${esc(p.sym)}">Editar</button> <button class="link" data-ovrm="${esc(p.id)}" data-sym="${esc(p.sym)}">Apagar</button></span></div></div>`; }).join('');
+  return `<div class="kpis">${kpi('Posições', String(T.n), syms + ' token' + (syms === 1 ? '' : 's'))}${kpi('Aporte total', usd2(T.aport))}${kpi('Lucro ou prejuízo', usd2(T.pl), (T.aport ? pct(T.pl/T.aport, 1) + ' sobre o aporte' : '') + (T.miss ? ' · buscando preço de ' + T.miss : ''), cls(T.pl))}${kpi('Valor agora', usd2(T.aport + T.pl))}</div><div class="pcards">${rows}</div>`;
+}
+function posTokOpts() { const s = new Set([st.sym, ...Object.keys(POS), ...(typeof FAVS !== 'undefined' ? FAVS : [])]); return [...s].map(x => `<option value="${esc(x)}">`).join(''); }
 function drawPosPop() {
-  const k = D.candles, price = k.length ? k[k.length - 1].close : null, p = posEdit ? myPos().find(x => x.id === posEdit) : null;
+  const sym = posEditSym || st.sym, list = POS[sym] || [], p = posEdit ? list.find(x => x.id === posEdit) : null;
+  const k = D.candles, price = sym === st.sym && k.length ? k[k.length - 1].close : pxOf(sym);
   const v = p || {entry:price, mkt:mkt(), side:'long', amt:'', lev:1};
-  $('posPop').innerHTML = `<div class="popHead"><b>${p ? 'Editar entrada' : 'Nova entrada'} em ${esc(st.sym)}</b><button data-close>Fechar</button></div>` +
+  const n = allPos().length;
+  $('posPop').innerHTML = `<div class="popHead"><b>Entradas</b><button data-close>Fechar</button></div>` +
+    (n ? `<details class="posOvBox" open><summary><b>Minhas posições abertas</b> <span class="dim">(${n}, todos os tokens)</span></summary><div id="posOv">${posOverviewHTML()}</div></details>` : '') +
+    `<h3 style="margin:12px 0 6px;font-size:14px">${p ? 'Editar entrada' : 'Nova entrada'}</h3>` +
     `<div class="icfg posForm">` +
+    `<label>Token <input id="pT" list="pTList" value="${esc(sym)}" autocomplete="off" spellcheck="false" style="text-transform:uppercase;width:9em"${p ? ' disabled' : ''}><datalist id="pTList">${posTokOpts()}</datalist></label>` +
     `<label>Preço de entrada <input type="number" id="pE" step="any" min="0" value="${v.entry != null ? v.entry : ''}"></label>` +
     `<label>Tipo <select id="pM"><option value="spot"${v.mkt === 'spot' ? ' selected' : ''}>Spot</option><option value="perp"${v.mkt === 'perp' ? ' selected' : ''}>Futuro (perpétuo)</option></select></label>` +
     `<label class="perpOnly">Lado <select id="pS"><option value="long"${v.side !== 'short' ? ' selected' : ''}>Long (compra)</option><option value="short"${v.side === 'short' ? ' selected' : ''}>Short (venda)</option></select></label>` +
     `<label>Valor aportado (US$) <input type="number" id="pA" step="any" min="0" value="${v.amt}"></label>` +
     `<label class="perpOnly">Alavancagem <input type="number" id="pL" step="1" min="1" max="200" value="${v.lev || 1}"> x</label>` +
     `</div><div class="row" style="margin-top:8px"><button id="pSave" class="on">${p ? 'Salvar alterações' : 'Salvar entrada'}</button>${p ? '<button id="pNew">Nova entrada</button>' : ''}</div><div id="pErr" class="err"></div>` +
-    `<div class="note">O preço vem preenchido com o preço atual; troque pelo preço em que você entrou. É só uma anotação: não envia ordem.</div>`;
+    `<div class="note">Escolha o token, que pode ser outro além do que está no gráfico. O preço vem preenchido com o preço atual dele; troque pelo preço em que você entrou. É só uma anotação: não envia ordem.</div>`;
   posPerpVis();
+  if (n) ovPrices();
 }
 const posPerpVis = () => { const perp = $('pM') && $('pM').value === 'perp'; document.querySelectorAll('#posPop .perpOnly').forEach(e => e.hidden = !perp); };
+const posSymIn = () => String($('pT') ? $('pT').value : st.sym).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+let posTokT = null;
+function posTokChange() {
+  const s = posSymIn(); if (!s) return;
+  clearTimeout(posTokT); posTokT = setTimeout(async () => {
+    if (s === st.sym && D.candles.length) { $('pE').value = D.candles[D.candles.length - 1].close; return; }
+    $('pErr').textContent = 'Buscando o preço de ' + s + '…';
+    const v = await priceAny(s); if (posSymIn() !== s) return;
+    if (v > 0) { OVPX[s] = v; $('pE').value = v; $('pErr').textContent = ''; } else { $('pE').value = ''; $('pErr').textContent = 'Não achei o preço de ' + s + ' nas corretoras; digite o preço de entrada.'; }
+  }, 600);
+}
 function posSave() {
-  const entry = num($('pE').value), amt = num($('pA').value), m = $('pM').value, lev = m === 'perp' ? Math.max(1, Math.min(200, num($('pL').value) || 1)) : 1;
+  const sym = posEditSym || posSymIn(), entry = num($('pE').value), amt = num($('pA').value), m = $('pM').value, lev = m === 'perp' ? Math.max(1, Math.min(200, num($('pL').value) || 1)) : 1;
+  if (!sym) { $('pErr').textContent = 'Escolha o token.'; return; }
   if (!(entry > 0)) { $('pErr').textContent = 'Coloque o preço de entrada.'; return; }
   if (!(amt > 0)) { $('pErr').textContent = 'Coloque o valor aportado em US$.'; return; }
-  const list = POS[st.sym] = myPos().slice(), rec = {id:posEdit || 'p' + Date.now().toString(36), mkt:m, side:m === 'perp' ? $('pS').value : 'long', entry, amt, lev, at:Date.now()};
-  const i = list.findIndex(x => x.id === rec.id); if (i >= 0) list[i] = rec; else list.push(rec);
-  savePos(); posEdit = null; closePops(); drawPositions();
+  const list = POS[sym] = (POS[sym] || []).slice(), rec = {id:posEdit || 'p' + Date.now().toString(36), mkt:m, side:m === 'perp' ? $('pS').value : 'long', entry, amt, lev, at:Date.now()};
+  const i = list.findIndex(x => x.id === rec.id); if (i >= 0) { rec.at = list[i].at || rec.at; list[i] = rec; } else list.push(rec);
+  savePos(); posEdit = null; posEditSym = null;
+  if (sym !== st.sym) { drawPosPop(); $('pErr').textContent = `Entrada em ${sym} salva.`; drawPositions(); } else { closePops(); drawPositions(); }
 }
+function posRemove(sym, id) { POS[sym] = (POS[sym] || []).filter(x => x.id !== id); if (!POS[sym].length) delete POS[sym]; savePos(); drawPositions(); }
 function onPosClick(e) {
   const b = e.target.closest('button'); if (!b) return;
   if (b.hasAttribute('data-close')) { closePops(); return; }
   if (b.id === 'pSave') { posSave(); return; }
-  if (b.id === 'pNew') { posEdit = null; drawPosPop(); return; }
-  if (b.dataset.posEdit) { posEdit = b.dataset.posEdit; openPop('pos'); return; }
-  if (b.dataset.posRm) { POS[st.sym] = myPos().filter(x => x.id !== b.dataset.posRm); if (!POS[st.sym].length) delete POS[st.sym]; savePos(); drawPositions(); }
+  if (b.id === 'pNew') { posEdit = null; posEditSym = null; drawPosPop(); return; }
+  if (b.dataset.ovsym) { const s = b.dataset.ovsym; closePops(); if (s !== st.sym) setSym(s); if (!['resumo','spot','perp'].includes(st.tab)) setTab('resumo'); return; }
+  if (b.dataset.ovedit) { posEdit = b.dataset.ovedit; posEditSym = b.dataset.sym; drawPosPop(); return; }
+  if (b.dataset.ovrm) { posRemove(b.dataset.sym, b.dataset.ovrm); if ($('posOv')) $('posOv').innerHTML = posOverviewHTML(); return; }
+  if (b.dataset.posAll) { posEdit = null; posEditSym = null; openPop('pos'); return; }
+  if (b.dataset.posEdit) { posEdit = b.dataset.posEdit; posEditSym = st.sym; openPop('pos'); return; }
+  if (b.dataset.posRm) { posRemove(st.sym, b.dataset.posRm); }
 }
-$('posBtn').addEventListener('click', () => { if (POP.pos) closePops(); else { posEdit = null; openPop('pos'); } });
+$('posBtn').addEventListener('click', () => { if (POP.pos) closePops(); else { posEdit = null; posEditSym = null; openPop('pos'); } });
 $('posPop').addEventListener('click', onPosClick); $('posBox').addEventListener('click', onPosClick);
 $('posBox').addEventListener('click', e => { const b = e.target.closest('[data-pos-al]'); if (!b) return; e.stopPropagation(); POP.alKind = 'liq'; POP.alPos = b.dataset.posAl; openPop('al'); });
-$('posPop').addEventListener('change', e => { if (e.target.id === 'pM') posPerpVis(); });
+$('posPop').addEventListener('change', e => { if (e.target.id === 'pM') posPerpVis(); if (e.target.id === 'pT') posTokChange(); });
+$('posPop').addEventListener('input', e => { if (e.target.id === 'pT') posTokChange(); });
 $('posPop').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') posSave(); });
 
 /* ---------- levar os dados para outro aparelho (código ou arquivo; nada sai do navegador) ---------- */
