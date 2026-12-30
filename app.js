@@ -1511,8 +1511,8 @@ function drawPositions() {
   { const n = allPos().length; $('posBtn').textContent = 'Entrada' + (n ? ' · ' + n : ''); }
   list.forEach(p => {
     const short = p.mkt === 'perp' && p.side === 'short', c = posCalc(p, price);
-    posLines.push(cs.createPriceLine({price:p.entry, color:short ? '#ff7b72' : '#58a6ff', lineWidth:2, lineStyle:0, axisLabelVisible:true, title:'Entrada ' + (p.mkt === 'spot' ? 'spot' : (short ? 'short ' : 'long ') + br(p.lev) + 'x') + (c.plPct != null ? ' ' + pct(c.plPct, 1) : '')}));
-    if (c.liq) posLines.push(cs.createPriceLine({price:c.liq, color:'#ef5350', lineWidth:1, lineStyle:2, axisLabelVisible:true, title:'Liquidação aprox.'}));
+    posLines.push(cs.createPriceLine({price:p.entry, color:short ? '#ff7b72' : '#58a6ff', lineWidth:2, lineStyle:0, axisLabelVisible:true, title:''}));
+    if (c.liq) posLines.push(cs.createPriceLine({price:c.liq, color:'#ef5350', lineWidth:1, lineStyle:2, axisLabelVisible:true, title:''}));
   });
   if (!list.length) { $('posBox').hidden = true; $('posBox').innerHTML = ''; sideCheck(); return; }
   let tot = 0, totPl = 0;
@@ -2080,11 +2080,15 @@ function plTags() {
   const k = D.candles, list = myPos();
   if (!cs || !k.length || !list.length || !['resumo','spot','perp'].includes(st.tab)) { if (box.innerHTML) box.innerHTML = ''; return; }
   const price = k[k.length - 1].close, H = $('chart').clientHeight;
-  let w = 72; try { w = chart.priceScale('right').width() || 72; } catch (e) {}
-  box.innerHTML = list.map(p => { const c = posCalc(p, price); let y = null; try { y = cs.priceToCoordinate(p.entry); } catch (e) {}
-    if (y == null || c.pl == null) return '';
-    const top = Math.min(Math.max(4, y + 11), H - 40);
-    return `<div class="plTag ${c.pl >= 0 ? 'up' : 'dn'}" style="top:${Math.round(top)}px;right:${w + 4}px"><b>${c.pl >= 0 ? '+' : '-'}US$ ${br(Math.abs(c.pl).toFixed(2))}</b> <span>${pct(c.plPct, 1)}</span><i>${esc(posName(p))}</i></div>`; }).join('');
+  const yOf = v => { try { return cs.priceToCoordinate(v); } catch (e) { return null; } }, inView = y => y != null && y > 2 && y < H - 4;
+  box.innerHTML = list.map(p => { const c = posCalc(p, price), y = yOf(p.entry), short = p.mkt === 'perp' && p.side === 'short'; let h = '';
+    if (inView(y)) {
+      h += `<div class="pLbl ${short ? 'sh' : 'lg'}" style="top:${Math.round(y - 9)}px">Entrada ${esc(p.mkt === 'spot' ? 'spot' : (short ? 'short ' : 'long ') + br(p.lev) + 'x')} · ${px(p.entry)}</div>`;
+      if (c.pl != null) h += `<div class="plTag ${c.pl >= 0 ? 'up' : 'dn'}" style="top:${Math.round(Math.min(y + 12, H - 40))}px"><b>${c.pl >= 0 ? '+' : '-'}US$ ${br(Math.abs(c.pl).toFixed(2))}</b> <span>${pct(c.plPct, 1)}</span></div>`;
+    }
+    const yl = c.liq ? yOf(c.liq) : null;
+    if (inView(yl)) h += `<div class="pLbl liq" style="top:${Math.round(yl - 9)}px">Liquidação aprox. · ${px(c.liq)}</div>`;
+    return h; }).join('');
 }
 setInterval(plTags, 1000);
 

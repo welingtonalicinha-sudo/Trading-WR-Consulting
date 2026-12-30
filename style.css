@@ -260,3 +260,7 @@ body.fsOn{overflow:hidden}
 .plTag b{font-size:13px}
 .plTag i{display:block;font-style:normal;font-size:10px;opacity:.85}
 #chartBox.fs .plTag{font-size:14px}#chartBox.fs .plTag b{font-size:16px}
+.plTag,.pLbl{left:8px;right:auto}
+.pLbl{position:absolute;padding:1px 7px;border-radius:3px;font-size:11px;line-height:16px;color:#fff;white-space:nowrap}
+.pLbl.lg{background:#2f81f7}.pLbl.sh{background:#ff7b72;color:#111}.pLbl.liq{background:rgba(239,83,80,.85)}
+#chartBox.fs .pLbl{font-size:13px;line-height:18px}
