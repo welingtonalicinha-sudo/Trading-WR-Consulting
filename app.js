@@ -2253,6 +2253,25 @@ $('alPop').addEventListener('click', async e => {
 alCount();
 
 $('zoomBtn').addEventListener('click', () => applyZoom(true));
+/* tela cheia: o gráfico ocupa a tela toda, com os botões, a legenda e as entradas; Esc ou o botão sai */
+let FULL = false;
+function fsSize() {
+  const ch = $('chart'); if (!FULL) { ch.style.height = ''; return; }
+  const box = $('chartBox'), top = ch.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop, osc = $('osc').offsetHeight;
+  ch.style.height = Math.max(240, window.innerHeight - top - osc - 30) + 'px';
+}
+function setFS(on) {
+  FULL = !!on; document.body.classList.toggle('fsOn', FULL); $('chartBox').classList.toggle('fs', FULL);
+  $('fsBtn').textContent = FULL ? 'Sair da tela cheia' : 'Tela cheia'; $('fsBtn').classList.toggle('on', FULL);
+  if (FULL) { $('chartBox').scrollTop = 0; try { const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen({navigationUI:'hide'}); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+  else if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (e) {} }
+  requestAnimationFrame(() => { fsSize(); setTimeout(fsSize, 250); });
+}
+$('fsBtn').addEventListener('click', () => setFS(!FULL));
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && FULL) setFS(false); else setTimeout(fsSize, 100); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && FULL && !document.fullscreenElement) setFS(false); });
+window.addEventListener('resize', () => { if (FULL) fsSize(); });
+new MutationObserver(() => { if (FULL) fsSize(); }).observe($('osc'), {childList:true});
 
 indChips(); mdlCount();
 try { sideCheck(); } catch (e) {}
