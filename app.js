@@ -257,13 +257,34 @@ function initCharts() {
   cs = chart.addCandlestickSeries({upColor:'#26a69a', downColor:'#ef5350', borderVisible:false, wickUpColor:'#26a69a', wickDownColor:'#ef5350'});
   vs = chart.addHistogramSeries({priceFormat:{type:'volume'}, priceScaleId:'', lastValueVisible:false, priceLineVisible:false});
   vs.priceScale().applyOptions({scaleMargins:{top:0.8, bottom:0}});
-  chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r) panes.forEach(p => p.timeScale().setVisibleLogicalRange(r)); });
+  chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r) { panes.forEach(p => p.timeScale().setVisibleLogicalRange(r)); zoomSave(r); } });
   chart.subscribeClick(p => { if (st.mdl && st.mdl.av && st.avA === 'click' && p && p.time) { st.avT = p.time - tz; save(); drawModels(); } });
   chart.subscribeCrosshairMove(p => legend(p && p.seriesData && p.seriesData.get(cs)));
   fChart = LW.createChart($('fchart'), {...base, timeScale:{...base.timeScale, timeVisible:true}});
   fs = fChart.addHistogramSeries({priceFormat:{type:'custom', formatter:v => br((v*100).toFixed(4)) + '%'}, priceLineVisible:false});
 }
 const mkt = () => st.tab === 'spot' ? 'spot' : 'perp';
+/* zoom confortável: abre nas últimas velas de cada tempo gráfico e lembra o zoom que você deixou em cada token e tempo */
+const ZOOM_N = {'5m':150, '15m':150, '1h':150, '2h':130, '4h':120, '1d':110, '1w':80, '1M':60};
+let ZM = {}; try { ZM = JSON.parse(localStorage.getItem('zoom') || '{}') || {}; } catch (e) { ZM = {}; }
+let zoomQuiet = 0, zoomT = null;
+const zoomKey = () => st.sym + '|' + st.tf + '|' + mkt();
+function applyZoom(reset) {
+  const n = D.candles.length; if (!n || !chart) return;
+  if (reset) { delete ZM[zoomKey()]; try { localStorage.setItem('zoom', JSON.stringify(ZM)); } catch (e) {} }
+  const z = ZM[zoomKey()], N = z && z.n >= 10 ? z.n : (ZOOM_N[st.tf] || 120), off = z && z.off != null ? z.off : 6;
+  zoomQuiet = Date.now();
+  try { chart.timeScale().setVisibleLogicalRange({from:Math.max(-3, n - 1 - N), to:n - 1 + off}); } catch (e) { chart.timeScale().fitContent(); }
+}
+function zoomSave(r) {
+  if (!r || Date.now() - zoomQuiet < 800 || !D.candles.length) return;
+  clearTimeout(zoomT); zoomT = setTimeout(() => {
+    const last = D.candles.length - 1, off = Math.round(r.to - last), N = Math.round(last - r.from);
+    if (off < -3 || off > 60 || N < 10) return;
+    ZM[zoomKey()] = {n:N, off}; const ks = Object.keys(ZM); if (ks.length > 200) delete ZM[ks[0]];
+    try { localStorage.setItem('zoom', JSON.stringify(ZM)); } catch (e) {}
+  }, 700);
+}
 function legend(d) {
   const k = d || D.candles[D.candles.length-1]; if (!k) { $('legend').textContent = ''; return; }
   const ch = chgOf(k.close, k.open);
@@ -278,7 +299,7 @@ function drawChart(keep) {
   drawInds(k, t);
   try { drawModels(); } catch (e) {}
   try { drawPositions(); } catch (e) {}
-  if (!keep) chart.timeScale().fitContent();
+  if (!keep) applyZoom();
   legend();
 }
 
@@ -2174,6 +2195,8 @@ $('alPop').addEventListener('click', async e => {
   if (id('alCloudSave')) { ALC.cloud = $('alCloud').value.trim(); ALC.key = $('alKey').value.trim(); if (ALC.cloud && !/^https:\/\/[a-z0-9.-]+\.workers\.dev\/?$/i.test(ALC.cloud)) { $('alCloudMsg').textContent = 'O endereço deve terminar em .workers.dev, como aparece no Cloudflare.'; return; } saveALC(); if (!ALC.cloud || !ALC.key) { $('alCloudMsg').textContent = 'Servidor desligado.'; return; } $('alCloudMsg').textContent = 'Enviando…'; await cloudPush(); return; }
 });
 alCount();
+
+$('zoomBtn').addEventListener('click', () => applyZoom(true));
 
 indChips(); mdlCount();
 try { sideCheck(); } catch (e) {}
