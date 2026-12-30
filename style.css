@@ -199,3 +199,6 @@ button.link{background:none;border:0;min-height:0;padding:0 2px;color:var(--blue
 a.btnlink{display:inline-flex;align-items:center;min-height:40px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--blue);text-decoration:none}
 #askQ{width:100%;margin-top:4px}
 .askPrev{white-space:pre-wrap;font-size:12px;background:var(--bg);border-radius:8px;padding:8px;max-height:240px;overflow:auto}
+#cdown{position:absolute;z-index:4;font-size:11px;font-variant-numeric:tabular-nums;text-align:center;padding:1px 0;border-radius:2px;color:#fff;pointer-events:none}
+#cdown.up{background:rgba(38,166,154,.85)}
+#cdown.dn{background:rgba(239,83,80,.85)}

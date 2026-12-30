@@ -1946,6 +1946,26 @@ $('askPop').addEventListener('click', e => {
     else $('askMsg').textContent = 'Não consegui copiar sozinho: abra "Ver o que vai no pedido", selecione o texto e copie.'; }
 });
 
+/* contagem regressiva para o fechamento do candle, como nas corretoras */
+function candleEnd(last) {
+  if (st.tf === '1M') { const d = new Date(last.time*1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)/1000; }
+  return last.time + (TFSEC[st.tf] || 3600);
+}
+function cdTick() {
+  const el = $('cdown'), k = D.candles; if (!el) return;
+  if (!cs || !k.length || !['resumo','spot','perp'].includes(st.tab)) { el.hidden = true; return; }
+  const last = k[k.length - 1], rem = Math.floor(candleEnd(last) - Date.now()/1000);
+  const two = n => String(n).padStart(2, '0'), d = Math.floor(rem/86400), h = Math.floor(rem % 86400/3600), m = Math.floor(rem % 3600/60), s = rem % 60;
+  el.textContent = rem <= 0 ? 'fechando…' : (d ? d + 'd ' : '') + two(h) + ':' + two(m) + ':' + two(s);
+  el.title = `Tempo até o candle de ${st.tf} fechar`;
+  el.className = last.close >= last.open ? 'up' : 'dn';
+  let y = null; try { y = cs.priceToCoordinate(last.close); } catch (e) {}
+  let w = 72; try { w = chart.priceScale('right').width() || 72; } catch (e) {}
+  if (y == null || y < 0 || y > $('chart').clientHeight - 10) { el.style.top = '6px'; } else el.style.top = Math.round(y + 12) + 'px';
+  el.style.right = '0px'; el.style.width = w + 'px'; el.hidden = false;
+}
+setInterval(cdTick, 1000);
+
 indChips(); mdlCount();
 try { sideCheck(); } catch (e) {}
 
