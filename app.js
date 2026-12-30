@@ -2262,12 +2262,18 @@ function fsSize() {
 }
 function setFS(on) {
   FULL = !!on; document.body.classList.toggle('fsOn', FULL); $('chartBox').classList.toggle('fs', FULL);
-  $('fsBtn').textContent = FULL ? 'Sair da tela cheia' : 'Tela cheia'; $('fsBtn').classList.toggle('on', FULL);
+  fsIcon();
   if (FULL) { $('chartBox').scrollTop = 0; try { const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen({navigationUI:'hide'}); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
   else if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (e) {} }
   requestAnimationFrame(() => { fsSize(); setTimeout(fsSize, 250); });
 }
+const FS_IN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg>';
+const FS_OUT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/></svg>';
+function fsIcon() { const b = $('fsBtn'); b.innerHTML = FULL ? FS_OUT : FS_IN; b.title = FULL ? 'Sair da tela cheia (Esc)' : 'Tela cheia (Esc sai)'; b.setAttribute('aria-label', FULL ? 'Sair da tela cheia' : 'Tela cheia'); }
+fsIcon();
 $('fsBtn').addEventListener('click', () => setFS(!FULL));
+function fsPlace() { const b = $('fsBtn'), ch = $('chart'); if (!b || !ch) return; b.style.top = Math.max(40, ch.offsetTop + ch.offsetHeight - 76) + 'px'; }
+setInterval(fsPlace, 1000); window.addEventListener('resize', fsPlace);
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && FULL) setFS(false); else setTimeout(fsSize, 100); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && FULL && !document.fullscreenElement) setFS(false); });
 window.addEventListener('resize', () => { if (FULL) fsSize(); });
