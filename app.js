@@ -4,7 +4,7 @@ window.onerror = function (m, s, l) {
   if (e) e.innerHTML = '<span class="err">Erro na página: ' + String(m).replace(/[<>&]/g, '') + ' (linha ' + l + '). Me mande um print desta mensagem.</span>';
 };
 {
-const TABS = ['resumo','aval','mercado','favs','spot','perp','funding','social','notas'];
+const TABS = ['resumo','aval','mercado','volume','favs','spot','perp','funding','social','notas'];
 const TFS = ['5m','15m','1h','2h','4h','1d','1w','1M'];
 const EMAS = [{p:9,c:'#f0b90b'},{p:21,c:'#58a6ff'},{p:50,c:'#d2a8ff'},{p:200,c:'#ff7b72'}];
 const EXS = ['Binance','OKX','Bybit','Bitget','Gate','MEXC'];
@@ -710,6 +710,7 @@ function setTab(t, fromHash) {
   if (t === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
   if (t === 'notas') drawSync();
   if (t === 'mercado') loadMarket();
+  if (t === 'volume') loadVolume(); else if (typeof VL !== 'undefined' && VL.ws.length) { VL.ws.forEach(w => { try { w.close(); } catch (e) {} }); VL.ws = []; }
   try { sideCheck(); } catch (e) {}
   if (t === 'funding' && !R.at) loadRadar();
   if (!fromHash && location.hash !== '#' + t) { try { history.replaceState(null, '', '#' + t); } catch (e) {} }
@@ -718,6 +719,7 @@ function setSym(v) {
   v = String(v).toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!v) return;
   st.sym = v; save(); controls(); loadNotes(); favBtn(); D.extras = {}; D.fhist = []; if (fs) fs.setData([]);
   loadAll(); if (st.tab === 'social' || st.tab === 'resumo') loadSocial();
+  if (st.tab === 'volume') loadVolume(true);
   if (st.tab === 'resumo' || st.tab === 'aval' || st.tab === 'social') { const s0 = st.sym; setTimeout(() => { if (st.sym === s0) loadEval(); }, st.tab === 'aval' ? 0 : 2500); }
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
@@ -2325,6 +2327,154 @@ new MutationObserver(() => { if (FULL) fsSize(); }).observe($('osc'), {childList
 /* junta entradas repetidas que já estavam guardadas */
 { const before = JSON.stringify(POS); Object.keys(POS).forEach(normSym); if (JSON.stringify(POS) !== before) savePos(); if (ALR._dirty) { delete ALR._dirty; saveAL(); } }
 
+/* ---------- aba Volume: spot x perpétuo e volume por tamanho de ordem ---------- */
+const VTFS = ['5m','15m','1h','4h','1d','1w'];
+const VL = {sym:null, tf:null, rows:[], ex:{}, bn:null, ratio:null, trades:[], ids:new Set(), ws:[], at:0, busy:false, err:[]};
+let VC = null;
+try { const v = JSON.parse(localStorage.getItem('vol-cfg') || '{}'); VL.cfg = {tf:VTFS.includes(v.tf) ? v.tf : '1h', small:v.small > 0 ? v.small : 1000, big:v.big > 0 ? v.big : 25000}; } catch (e) { VL.cfg = {tf:'1h', small:1000, big:25000}; }
+const saveVC = () => { try { localStorage.setItem('vol-cfg', JSON.stringify(VL.cfg)); } catch (e) {} };
+const BN_PER = {'5m':'5m','15m':'15m','1h':'1h','4h':'4h','1d':'1d','1w':'1d'};
+async function bnRaw(perp, b, tf, limit) {
+  const u = perp ? `https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=${tf}&limit=${limit}` : `https://api.binance.com/api/v3/klines?symbol=${b}USDT&interval=${tf}&limit=${limit}`;
+  return (await getJSON(u)).map(k => ({time:Math.floor(k[0]/1000), vol:num(k[7]), buy:num(k[10])}));
+}
+async function aggTrades(perp, b, pages) {
+  const base = perp ? 'https://fapi.binance.com/fapi/v1/aggTrades' : 'https://api.binance.com/api/v3/aggTrades';
+  let out = [], from = null;
+  for (let i = 0; i < pages; i++) {
+    const j = await getJSON(`${base}?symbol=${b}USDT&limit=1000${from != null ? '&fromId=' + Math.max(0, from) : ''}`);
+    if (!Array.isArray(j) || !j.length) break;
+    out = j.concat(out); const first = j[0].a; if (first <= 0) break; from = first - 1000;
+    if (from < 0) { if (first > 0) { const j2 = await getJSON(`${base}?symbol=${b}USDT&limit=${first}&fromId=0`); out = j2.concat(out); } break; }
+  }
+  const seen = new Set(); return out.filter(t => !seen.has(t.a) && seen.add(t.a)).map(t => ({id:(perp ? 'p' : 's') + t.a, t:t.T, usd:num(t.p)*num(t.q), side:t.m ? -1 : 1, perp}));
+}
+async function loadVolume(force) {
+  const b = st.sym, tf = VL.cfg.tf;
+  if (VL.busy) return; if (!force && VL.sym === b && VL.tf === tf && Date.now() - VL.at < 55e3) { drawVolume(); return; }
+  const fresh = VL.sym !== b; VL.busy = true;
+  if (fresh) { VL.trades = []; VL.ids = new Set(); VL.rows = []; VL.ratio = null; }
+  if (fresh || !VL.ws.length) vlWS(b);
+  VL.sym = b; VL.tf = tf; VL.err = []; drawVolume(true);
+  const limit = 120, map = new Map(), add = (t, k, v) => { if (!(v > 0)) return; const r = map.get(t) || {time:t, spot:0, perp:0}; r[k] += v; map.set(t, r); };
+  const ex = {};
+  await Promise.all(EXS.flatMap(e => ['spot','perp'].map(async m => {
+    try { const k = await candles(e, m, b, tf, limit); k.forEach(x => add(x.time, m, x.vol)); const tot = k.slice(-Math.min(k.length, Math.round(86400/TFSEC[tf]) || 1)).reduce((a, x) => a + (x.vol || 0), 0); (ex[e] = ex[e] || {})[m] = tot; }
+    catch (x) { VL.err.push(e + ' ' + m); }
+  })));
+  let bnS = null, bnP = null;
+  try { [bnS, bnP] = await Promise.all([bnRaw(false, b, tf, limit).catch(() => null), bnRaw(true, b, tf, limit).catch(() => null)]); } catch (e) {}
+  let ratio = null; const per = BN_PER[tf];
+  try { const [top, all, tk] = await Promise.all([
+      getJSON(`https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol=${b}USDT&period=${per}&limit=200`).catch(() => null),
+      getJSON(`https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=${b}USDT&period=${per}&limit=200`).catch(() => null),
+      getJSON(`https://fapi.binance.com/futures/data/takerlongshortRatio?symbol=${b}USDT&period=${per}&limit=200`).catch(() => null)]);
+    if (Array.isArray(top) && top.length) ratio = {top:top.map(x => ({time:Math.floor(x.timestamp/1000), v:num(x.longAccount)})), all:Array.isArray(all) ? all.map(x => ({time:Math.floor(x.timestamp/1000), v:num(x.longAccount)})) : [], tk:Array.isArray(tk) ? tk.map(x => ({time:Math.floor(x.timestamp/1000), buy:num(x.buyVol), sell:num(x.sellVol)})) : []};
+  } catch (e) {}
+  if (b !== st.sym || tf !== VL.cfg.tf) { VL.busy = false; return; }
+  VL.rows = [...map.values()].sort((a, z) => a.time - z.time).slice(-limit); VL.ex = ex; VL.bn = {s:bnS, p:bnP}; VL.ratio = ratio;
+  if (!VL.trades.length) {
+    const [p, s] = await Promise.all([aggTrades(true, b, 8).catch(() => []), aggTrades(false, b, 4).catch(() => [])]);
+    p.concat(s).forEach(t => { if (!VL.ids.has(t.id)) { VL.ids.add(t.id); VL.trades.push(t); } });
+    VL.trades.sort((a, z) => a.t - z.t);
+  }
+  VL.at = Date.now(); VL.busy = false; drawVolume();
+}
+function vlWS(b) {
+  VL.ws.forEach(w => { try { w.onclose = null; w.close(); } catch (e) {} }); VL.ws = [];
+  if (!('WebSocket' in window)) return;
+  const s = b.toLowerCase() + 'usdt';
+  [['wss://fstream.binance.com/ws/' + s + '@aggTrade', true], ['wss://stream.binance.com:9443/ws/' + s + '@aggTrade', false]].forEach(([u, perp]) => {
+    let w; try { w = new WebSocket(u); } catch (e) { return; }
+    w.onmessage = ev => { try { const t = JSON.parse(ev.data), id = (perp ? 'p' : 's') + t.a; if (VL.sym !== b || VL.ids.has(id)) return; VL.ids.add(id); VL.trades.push({id, t:t.T, usd:num(t.p)*num(t.q), side:t.m ? -1 : 1, perp});
+      if (VL.trades.length > 150000) { const cut = VL.trades.splice(0, 30000); cut.forEach(x => VL.ids.delete(x.id)); } } catch (e) {} };
+    VL.ws.push(w);
+  });
+}
+setInterval(() => { if (st.tab === 'volume' && !document.hidden) { drawVolTrades(); } }, 5000);
+setInterval(() => { if (st.tab === 'volume' && !document.hidden) loadVolume(true); }, 60000);
+function vlBucket(u) { return u >= VL.cfg.big ? 2 : u >= VL.cfg.small ? 1 : 0; }
+function vlStats(list) {
+  const B = [0,1,2].map(() => ({n:0, usd:0, buy:0, sell:0}));
+  list.forEach(t => { const x = B[vlBucket(t.usd)]; x.n++; x.usd += t.usd; if (t.side > 0) x.buy += t.usd; else x.sell += t.usd; });
+  const tot = B.reduce((a, x) => a + x.usd, 0); return {B, tot};
+}
+function vlCharts() {
+  if (!LW || VC || !$('vlChart')) return;
+  const mk = (el, h) => LW.createChart(el, {...base, height:h, autoSize:true, timeScale:{...base.timeScale, timeVisible:true}});
+  const a = mk($('vlChart'), 260);
+  const ps = a.addHistogramSeries({color:'rgba(38,166,154,.75)', priceFormat:{type:'volume'}, priceLineVisible:false, lastValueVisible:false});
+  const ss = a.addHistogramSeries({color:'rgba(88,166,255,.9)', priceFormat:{type:'volume'}, priceLineVisible:false, lastValueVisible:false});
+  const rs = a.addLineSeries({color:'#f0b90b', lineWidth:2, priceScaleId:'left', priceLineVisible:false, priceFormat:{type:'custom', formatter:v => br(v.toFixed(1)) + 'x'}});
+  a.applyOptions({leftPriceScale:{visible:true, borderColor:'#2a313c'}});
+  const c2 = mk($('vlWhale'), 200);
+  const top = c2.addLineSeries({color:'#f0b90b', lineWidth:2, priceLineVisible:false, priceFormat:{type:'custom', formatter:v => br((v*100).toFixed(0)) + '%'}});
+  const all = c2.addLineSeries({color:'#8b949e', lineWidth:1, priceLineVisible:false, priceFormat:{type:'custom', formatter:v => br((v*100).toFixed(0)) + '%'}});
+  VC = {a, ps, ss, rs, c2, top, all};
+}
+function drawVolume(loading) {
+  const box = $('vlBox'); if (!box) return;
+  if (!$('vlChart')) {
+    box.innerHTML = `<div class="row vlBar"><div class="seg" id="vlTfs">${VTFS.map(t => `<button data-vtf="${t}">${t}</button>`).join('')}</div><span id="vlStat" class="dim"></span></div>` +
+      `<div id="vlKpis" class="kpis"></div><div id="vlRead" class="vlRead"></div>` +
+      `<h3>Volume spot x perpétuo por candle <span class="dim">(soma das 6 corretoras)</span></h3><div class="vlLeg"><i style="background:#58a6ff"></i>Spot <i style="background:#26a69a"></i>Perpétuo <i style="background:#f0b90b"></i>Perpétuo ÷ spot (escala da esquerda)</div><div id="vlChart" class="vlChart"></div>` +
+      `<h3>Volume por tamanho de ordem <span class="dim">(Binance, negociação a negociação)</span></h3>` +
+      `<div class="row vlCfg"><label>Pequena até US$ <input id="vlSmall" type="number" min="1" step="any" value="${VL.cfg.small}"></label><label>Grande a partir de US$ <input id="vlBig" type="number" min="1" step="any" value="${VL.cfg.big}"></label><button id="vlCfgOk">Aplicar</button></div>` +
+      `<div id="vlSizes"></div><div id="vlBars"></div>` +
+      `<h3>Baleias x todos no perpétuo <span class="dim">(Binance)</span></h3><div class="vlLeg"><i style="background:#f0b90b"></i>Maiores contas: % da posição em long <i style="background:#8b949e"></i>Todas as contas: % em long</div><div id="vlWhale" class="vlChart sm"></div><div id="vlWhaleTxt" class="dim"></div>` +
+      `<div class="note">Volume em US$. O spot e o perpétuo somam Binance, OKX, Bybit, Bitget, Gate e MEXC (a MEXC só quando o navegador consegue ler). O tamanho de ordem vem das negociações da Binance: cada negociação agrupa o que uma ordem executou de uma vez no mesmo preço, então uma ordem grande dividida em pedaços aparece como várias menores. O histórico por tamanho começa com as últimas negociações e cresce enquanto esta aba fica aberta. Leitura automática dos números, não recomendação.</div>`;
+    vlCharts();
+  }
+  document.querySelectorAll('#vlTfs button').forEach(x => x.classList.toggle('on', x.dataset.vtf === VL.cfg.tf));
+  $('vlStat').textContent = loading ? 'Carregando ' + st.sym + '…' : VL.at ? 'Atualizado às ' + new Date(VL.at).toLocaleTimeString('pt-BR') + ' · ' + st.sym + (VL.err.length ? ' · sem dados de ' + VL.err.length + ' fonte(s)' : '') : '';
+  if (loading) return;
+  const R = VL.rows, per = Math.max(1, Math.round(86400/TFSEC[VL.cfg.tf])), last = R.slice(-Math.min(R.length, per));
+  const sp = last.reduce((a, r) => a + r.spot, 0), pp = last.reduce((a, r) => a + r.perp, 0);
+  const bs = VL.bn && VL.bn.s ? VL.bn.s.slice(-last.length) : null, bp = VL.bn && VL.bn.p ? VL.bn.p.slice(-last.length) : null;
+  const buyPct = L => { if (!L || !L.length) return null; const v = L.reduce((a, x) => a + (x.vol || 0), 0), b = L.reduce((a, x) => a + (x.buy || 0), 0); return v ? b/v : null; };
+  const pb = buyPct(bp), sb = buyPct(bs), lbl = VL.cfg.tf === '1w' ? 'no último candle' : 'nas últimas 24h';
+  $('vlKpis').innerHTML = kpi('Spot ' + lbl, usd(sp)) + kpi('Perpétuo ' + lbl, usd(pp)) + kpi('Perpétuo ÷ spot', sp ? br((pp/sp).toFixed(1)) + 'x' : '—', pp/sp >= 5 ? 'puxado por alavancagem' : pp/sp >= 2 ? 'alavancagem alta' : 'equilibrado', pp/sp >= 5 ? 'neg' : '') +
+    kpi('Compra a mercado no perpétuo', pb != null ? br((pb*100).toFixed(0)) + '%' : '—', 'Binance, ' + lbl, pb != null ? (pb > .52 ? 'pos' : pb < .48 ? 'neg' : '') : '') +
+    kpi('Compra a mercado no spot', sb != null ? br((sb*100).toFixed(0)) + '%' : '—', 'Binance, ' + lbl, sb != null ? (sb > .52 ? 'pos' : sb < .48 ? 'neg' : '') : '');
+  if (VC) {
+    VC.ps.setData(R.map(r => ({time:r.time + tz, value:r.perp})));
+    VC.ss.setData(R.map(r => ({time:r.time + tz, value:r.spot})));
+    VC.rs.setData(R.filter(r => r.spot > 0).map(r => ({time:r.time + tz, value:r.perp/r.spot})));
+    VC.a.timeScale().fitContent();
+    if (VL.ratio) { VC.top.setData(VL.ratio.top.map(x => ({time:x.time + tz, value:x.v}))); VC.all.setData(VL.ratio.all.map(x => ({time:x.time + tz, value:x.v}))); VC.c2.timeScale().fitContent(); }
+    else { VC.top.setData([]); VC.all.setData([]); }
+  }
+  const T = VL.ratio && VL.ratio.top.length ? VL.ratio.top[VL.ratio.top.length - 1].v : null, A = VL.ratio && VL.ratio.all.length ? VL.ratio.all[VL.ratio.all.length - 1].v : null;
+  $('vlWhaleTxt').textContent = T != null ? `Agora as maiores contas da Binance têm ${br((T*100).toFixed(0))}% da posição em long${A != null ? `, e o total das contas tem ${br((A*100).toFixed(0))}% em long` : ''}.${A != null && Math.abs(T - A) >= .08 ? (T > A ? ' As baleias estão mais compradas que o resto.' : ' As baleias estão mais vendidas que o resto.') : ''} No 1w usa o período diário.` : 'A Binance não tem esses dados para ' + st.sym + '.';
+  drawVolTrades();
+}
+function drawVolTrades() {
+  if (!$('vlSizes')) return;
+  const L = VL.trades; if (!L.length) { $('vlSizes').innerHTML = '<div class="dim">' + (VL.at ? 'A Binance não tem negociações de ' + esc(st.sym) + ', então a separação por tamanho não está disponível.' : 'Carregando negociações…') + '</div>'; $('vlBars').innerHTML = ''; $('vlRead').innerHTML = vlReadText(null); return; }
+  const span = (L[L.length - 1].t - L[0].t)/60000, nm = ['Pequenas', 'Médias', 'Grandes'];
+  const tab = (perp) => { const S = vlStats(L.filter(t => t.perp === perp)); if (!S.tot) return ''; return `<table class="vlT"><thead><tr><th>${perp ? 'Perpétuo' : 'Spot'}</th><th>Ordens</th><th>Volume</th><th>% do volume</th><th>Compra</th><th>Saldo</th></tr></thead><tbody>` +
+    S.B.map((x, i) => `<tr><td>${nm[i]}</td><td>${x.n.toLocaleString('pt-BR')}</td><td>${usd(x.usd)}</td><td><span class="vlPct"><i style="width:${S.tot ? (x.usd/S.tot*100).toFixed(1) : 0}%"></i></span> ${S.tot ? br((x.usd/S.tot*100).toFixed(0)) + '%' : '—'}</td><td class="${x.usd ? (x.buy/x.usd > .52 ? 'pos' : x.buy/x.usd < .48 ? 'neg' : '') : ''}">${x.usd ? br((x.buy/x.usd*100).toFixed(0)) + '%' : '—'}</td><td class="${cls(x.buy - x.sell)}">${(x.buy - x.sell >= 0 ? '+' : '-') + usd(Math.abs(x.buy - x.sell))}</td></tr>`).join('') + '</tbody></table>'; };
+  $('vlSizes').innerHTML = `<div class="dim">${L.length.toLocaleString('pt-BR')} negociações, cobrindo ${span >= 120 ? br((span/60).toFixed(1)) + ' h' : Math.max(1, Math.round(span)) + ' min'}. Pequena até US$ ${VL.cfg.small.toLocaleString('pt-BR')}, grande a partir de US$ ${VL.cfg.big.toLocaleString('pt-BR')}. Saldo é compra menos venda a mercado.</div>` + tab(true) + tab(false);
+  const sec = TFSEC[VL.cfg.tf], G = new Map();
+  L.forEach(t => { const k = Math.floor(t.t/1000/sec)*sec, g = G.get(k) || {v:[0,0,0], net:0}; const i = vlBucket(t.usd); g.v[i] += t.usd; if (i === 2) g.net += t.side*t.usd; G.set(k, g); });
+  const ks = [...G.keys()].sort((a, z) => a - z).slice(-48);
+  $('vlBars').innerHTML = ks.length ? `<div class="dim" style="margin-top:8px">Divisão por candle de ${VL.cfg.tf} (só o período que as negociações cobrem). A seta mostra se as ordens grandes compraram ou venderam mais.</div><div class="vlBars">` + ks.map(k => { const g = G.get(k), tot = g.v[0] + g.v[1] + g.v[2] || 1, d = new Date((k)*1000);
+    return `<div class="vlCol" title="${d.toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}: pequenas ${br((g.v[0]/tot*100).toFixed(0))}%, médias ${br((g.v[1]/tot*100).toFixed(0))}%, grandes ${br((g.v[2]/tot*100).toFixed(0))}%"><span class="${g.net >= 0 ? 'pos' : 'neg'}">${Math.abs(g.net) < 1 ? '·' : g.net > 0 ? '▲' : '▼'}</span><div class="vlStack"><i class="b2" style="height:${(g.v[2]/tot*100).toFixed(1)}%"></i><i class="b1" style="height:${(g.v[1]/tot*100).toFixed(1)}%"></i><i class="b0" style="height:${(g.v[0]/tot*100).toFixed(1)}%"></i></div><em>${d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})}</em></div>`; }).join('') + `</div><div class="vlLeg"><i class="b2"></i>Grandes <i class="b1"></i>Médias <i class="b0"></i>Pequenas</div>` : '';
+  $('vlRead').innerHTML = vlReadText(vlStats(L.filter(t => t.perp)));
+}
+function vlReadText(S) {
+  const R = VL.rows, per = Math.max(1, Math.round(86400/TFSEC[VL.cfg.tf])), last = R.slice(-Math.min(R.length, per)), sp = last.reduce((a, r) => a + r.spot, 0), pp = last.reduce((a, r) => a + r.perp, 0), out = [];
+  if (sp && pp) out.push(pp/sp >= 5 ? `O perpétuo negocia ${br((pp/sp).toFixed(1))}x o spot: o movimento está sendo puxado por alavancagem, e quedas ou altas bruscas por liquidação ficam mais prováveis.` : pp/sp >= 2 ? `O perpétuo negocia ${br((pp/sp).toFixed(1))}x o spot: alavancagem alta, mas ainda com spot relevante.` : pp/sp < 1 ? `O spot negocia mais que o perpétuo (${br((pp/sp).toFixed(1))}x): o movimento vem de compra e venda à vista, com pouca alavancagem.` : `Spot e perpétuo estão equilibrados (${br((pp/sp).toFixed(1))}x), com bastante compra e venda à vista.`);
+  if (S && S.tot) { const g = S.B[2], p = S.B[0]; const gs = g.usd/S.tot;
+    out.push(gs >= .5 ? `No perpétuo, ${br((gs*100).toFixed(0))}% do volume recente veio de ordens grandes: quem move o preço são as baleias, ${g.buy > g.sell * 1.1 ? 'com saldo comprador' : g.sell > g.buy * 1.1 ? 'com saldo vendedor' : 'sem lado claro'} (${(g.buy - g.sell >= 0 ? '+' : '-') + usd(Math.abs(g.buy - g.sell))}).`
+      : p.usd/S.tot >= .5 ? `No perpétuo, ${br((p.usd/S.tot*100).toFixed(0))}% do volume recente veio de ordens pequenas: o movimento é mais de varejo.` : `No perpétuo o volume recente está dividido: ${br((gs*100).toFixed(0))}% em ordens grandes, ${br((S.B[1].usd/S.tot*100).toFixed(0))}% em médias e ${br((p.usd/S.tot*100).toFixed(0))}% em pequenas.`); }
+  return out.length ? out.map(x => `<p>${x}</p>`).join('') : '';
+}
+$('vlBox').addEventListener('click', e => {
+  const t = e.target.closest('[data-vtf]'); if (t) { VL.cfg.tf = t.dataset.vtf; saveVC(); loadVolume(true); return; }
+  if (e.target.closest('#vlCfgOk')) { const s = num($('vlSmall').value), g = num($('vlBig').value); if (s > 0 && g > s) { VL.cfg.small = s; VL.cfg.big = g; saveVC(); drawVolTrades(); } else $('vlSizes').insertAdjacentHTML('afterbegin', '<div class="warn">A grande tem que ser maior que a pequena.</div>'); }
+});
+
 indChips(); mdlCount();
 try { sideCheck(); } catch (e) {}
 
@@ -2343,6 +2493,7 @@ if (st.tab === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
 favBtn();
 if (st.tab === 'funding') loadRadar();
 if (st.tab === 'mercado') loadMarket();
+if (st.tab === 'volume') loadVolume();
 setInterval(() => { document.querySelectorAll('td[data-next]').forEach(td => { td.textContent = countdown(num(td.dataset.next)); }); }, 1000);
 setInterval(() => { if (!document.hidden) { loadCandles(true); loadRows(); } }, 30000);
 setInterval(() => { if (!document.hidden) { loadExtras(); if (st.tab === 'mercado') loadMarket(true); if (st.tab === 'funding') loadRadar(); if (st.tab === 'social') loadRank(); } }, 60000);
