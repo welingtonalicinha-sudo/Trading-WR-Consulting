@@ -257,7 +257,7 @@ function initCharts() {
   cs = chart.addCandlestickSeries({upColor:'#26a69a', downColor:'#ef5350', borderVisible:false, wickUpColor:'#26a69a', wickDownColor:'#ef5350'});
   vs = chart.addHistogramSeries({priceFormat:{type:'volume'}, priceScaleId:'', lastValueVisible:false, priceLineVisible:false});
   vs.priceScale().applyOptions({scaleMargins:{top:0.8, bottom:0}});
-  chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r) { panes.forEach(p => p.timeScale().setVisibleLogicalRange(r)); zoomSave(r); } });
+  chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r) { panes.forEach(p => p.timeScale().setVisibleLogicalRange(r)); zoomSave(r); if (r.from < 15 && D.candles.length >= 50) loadOlder(); } });
   chart.subscribeClick(p => { if (st.mdl && st.mdl.av && st.avA === 'click' && p && p.time) { st.avT = p.time - tz; save(); drawModels(); } });
   chart.subscribeCrosshairMove(p => legend(p && p.seriesData && p.seriesData.get(cs)));
   fChart = LW.createChart($('fchart'), {...base, timeScale:{...base.timeScale, timeVisible:true}});
@@ -310,6 +310,50 @@ function drawChart(keep) {
   legend();
 }
 
+
+/* candles mais antigos que endSec (para carregar o histórico ao dar zoom out ou arrastar para a esquerda) */
+async function candlesOlder(ex, m, b, tf, endSec, n = 500) {
+  const i = tfFor(ex, m, tf);
+  if (i && typeof i === 'object') { const k = (await candlesOlder(ex, m, b, i.base, endSec, 1000)).filter(x => x.close != null).sort((a, z) => a.time - z.time); return aggregate(k, tf).filter(x => x.time < endSec); }
+  const endMs = endSec*1000 - 1, sec = TFSEC[tf] || 3600;
+  let k = [];
+  if (ex === 'Binance') { const u = m === 'perp' ? `https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=${i}&endTime=${endMs}&limit=${Math.min(n, 1500)}` : `https://api.binance.com/api/v3/klines?symbol=${b}USDT&interval=${i}&endTime=${endMs}&limit=${Math.min(n, 1000)}`;
+    k = (await getJSON(u)).map(r => C(r[0]/1000, r[1], r[2], r[3], r[4], r[7])); }
+  else if (ex === 'OKX') { const j = await getJSON(`https://www.okx.com/api/v5/market/history-candles?instId=${b}-USDT${m === 'perp' ? '-SWAP' : ''}&bar=${i}&after=${endSec*1000}&limit=100`); k = (j.data || []).map(r => C(r[0]/1000, r[1], r[2], r[3], r[4], r[7] != null ? r[7] : r[6])); }
+  else if (ex === 'Bybit') { const j = await getJSON(`https://api.bybit.com/v5/market/kline?category=${m === 'perp' ? 'linear' : 'spot'}&symbol=${b}USDT&interval=${i}&end=${endMs}&limit=${Math.min(n, 1000)}`); k = ((j.result && j.result.list) || []).map(r => C(r[0]/1000, r[1], r[2], r[3], r[4], r[6])); }
+  else if (ex === 'Bitget') { const u = m === 'perp' ? `https://api.bitget.com/api/v2/mix/market/history-candles?symbol=${b}USDT&productType=USDT-FUTURES&granularity=${i}&endTime=${endMs}&limit=200` : `https://api.bitget.com/api/v2/spot/market/history-candles?symbol=${b}USDT&granularity=${i}&endTime=${endMs}&limit=200`;
+    k = ((await getJSON(u)).data || []).map(r => C(r[0]/1000, r[1], r[2], r[3], r[4], r[6] != null ? r[6] : r[5])); }
+  else if (ex === 'Gate') { const from = endSec - sec*Math.min(n, 900), to = endSec - 1;
+    k = m === 'perp' ? (await getJSON(`https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${b}_USDT&interval=${i}&from=${from}&to=${to}`)).map(r => C(r.t, r.o, r.h, r.l, r.c, r.sum))
+      : (await getJSON(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${b}_USDT&interval=${i}&from=${from}&to=${to}`)).map(r => C(r[0], r[5], r[3], r[4], r[2], r[1])); }
+  else if (ex === 'MEXC') {
+    if (m === 'perp') { const start = endSec - sec*Math.min(n, 1000), q = `${b}_USDT?interval=${i}&start=${start}&end=${endSec - 1}`; const j = await anyOf([`https://contract.mexc.com/api/v1/contract/kline/${q}`, `https://futures.mexc.com/api/v1/contract/kline/${q}`]); const d = j.data || {}; k = (d.time || []).map((t, x) => C(t, d.open[x], d.high[x], d.low[x], d.close[x], d.amount[x])); }
+    else k = (await getJSON(`https://api.mexc.com/api/v3/klines?symbol=${b}USDT&interval=${i}&endTime=${endMs}&limit=${Math.min(n, 1000)}`)).map(r => C(r[0]/1000, r[1], r[2], r[3], r[4], r[7]));
+  }
+  return k.filter(x => x.close != null && x.time < endSec);
+}
+let olderBusy = false;
+const OLDER_END = {};
+async function loadOlder() {
+  const k = D.candles; if (olderBusy || !k.length || !D.chartEx) return;
+  const m = mkt(), b = st.sym, tf = st.tf, ex = D.chartEx, key = [b, m, ex, tf].join('|'); if (OLDER_END[key]) return;
+  const r = D.rows[ex], alias = m === 'perp' && r && r.perp && r.perp.alias, scale = alias ? 1/1000 : 1;
+  olderBusy = true; $('chartNote').textContent = 'Carregando candles mais antigos…';
+  try {
+    let o = await candlesOlder(ex, m, alias || b, tf, k[0].time);
+    if (b !== st.sym || m !== mkt() || tf !== st.tf || ex !== D.chartEx) return;
+    if (scale !== 1) o = o.map(x => ({...x, open:x.open*scale, high:x.high*scale, low:x.low*scale, close:x.close*scale}));
+    const first = D.candles[0].time, add = [...new Map(o.filter(x => x.time < first).map(x => [x.time, x])).values()].sort((a, z) => a.time - z.time);
+    if (!add.length) { OLDER_END[key] = true; $('chartNote').textContent = candleErr || 'Esse é o começo do histórico nesta corretora.'; return; }
+    const vr = chart.timeScale().getVisibleLogicalRange();
+    D.candles = add.concat(D.candles); D.candlesKey = key;
+    zoomQuiet = Date.now(); drawChart(true);
+    if (vr) { zoomQuiet = Date.now(); chart.timeScale().setVisibleLogicalRange({from:vr.from + add.length, to:vr.to + add.length}); }
+    $('chartNote').textContent = candleErr;
+  } catch (e) { $('chartNote').textContent = 'Não consegui buscar candles mais antigos agora.'; setTimeout(() => { if ($('chartNote').textContent.startsWith('Não consegui buscar')) $('chartNote').textContent = candleErr; }, 4000); }
+  finally { olderBusy = false; }
+}
+
 /* ---------- carregamento ---------- */
 let candleErr = '', allFailed = false, loadingRows = false;
 function chartOrder(m) {
@@ -333,7 +377,9 @@ async function loadCandles(keep) {
   if (b !== st.sym || m !== mkt() || want !== st.ex || tf !== st.tf) return;
   const lbl = `${want} ${m === 'perp' ? 'perpétuo' : 'spot'}`;
   if (got) {
-    D.candles = got.k; D.chartEx = got.ex;
+    const key = [b, m, got.ex, tf].join('|');
+    if (keep && D.candlesKey === key && D.candles.length && got.k.length) { const f0 = got.k[0].time; got.k = D.candles.filter(x => x.time < f0).concat(got.k); }
+    D.candles = got.k; D.chartEx = got.ex; D.candlesKey = key;
     candleErr = got.ex !== want ? `${lbl} ${firstErr && firstErr.kind === 'missing' ? 'não tem ' + b : 'não respondeu'}; mostrando ${got.ex}.` : '';
     drawChart(keep);
   } else {
