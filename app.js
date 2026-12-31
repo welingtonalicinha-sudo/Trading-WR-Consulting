@@ -2575,6 +2575,26 @@ function drawVol2() {
   }
 }
 
+/* botão de ampliar em cada bloco com gráfico: abre o bloco grande na tela e volta */
+let ZOOMED = null;
+function zbSet(el, on) {
+  if (ZOOMED && ZOOMED !== el) zbSet(ZOOMED, false);
+  el.classList.toggle('zoomed', on); document.body.classList.toggle('zoomOn', on); ZOOMED = on ? el : null;
+  const b = el.querySelector(':scope > .zbtn'); if (b) { b.innerHTML = on ? FS_OUT : FS_IN; b.title = on ? 'Voltar ao tamanho normal (Esc)' : 'Ampliar'; }
+  setTimeout(() => window.dispatchEvent(new Event('resize')), 60);
+}
+function addZoomBtns() {
+  try { const f = $('fchart'); if (f && f.parentNode) f.parentNode.classList.add('zoomable'); const m = document.querySelector('.mkGrid > div'); if (m) m.classList.add('zoomable'); } catch (e) {}
+  document.querySelectorAll('.vlCard, .evCard, .zoomable').forEach(el => {
+    if (el.querySelector(':scope > .zbtn')) return;
+    const b = document.createElement('button'); b.className = 'zbtn'; b.type = 'button'; b.innerHTML = FS_IN; b.title = 'Ampliar'; b.setAttribute('aria-label', 'Ampliar');
+    b.addEventListener('click', e => { e.stopPropagation(); zbSet(el, !el.classList.contains('zoomed')); });
+    el.appendChild(b);
+  });
+}
+setInterval(addZoomBtns, 1000);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && ZOOMED) zbSet(ZOOMED, false); });
+
 indChips(); mdlCount();
 try { sideCheck(); } catch (e) {}
 

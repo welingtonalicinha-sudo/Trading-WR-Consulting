@@ -363,3 +363,17 @@ body.fsOn{overflow:hidden}
   section[data-pane="favs"] .scroll{max-width:none}
 }
 @media(min-width:2400px){.evGrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.vlCard,.evCard,.zoomable{position:relative}
+.zbtn{position:absolute;top:6px;right:6px;z-index:6;width:28px;height:28px;min-height:0;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(22,27,34,.85);border:1px solid #30363d;color:#c9d1d9;opacity:.7;cursor:pointer}
+.zbtn:hover{opacity:1;color:#fff}
+.zbtn svg{width:14px;height:14px}
+.zoomed{position:fixed!important;inset:10px;z-index:45;background:var(--panel);border-radius:12px;padding:10px 16px!important;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.7)}
+.zoomed .zbtn{top:10px;right:10px;width:34px;height:34px;opacity:1}
+.zoomed .vlChart{height:calc(100vh - 170px)!important}
+.zoomed .vlChart.sm{height:calc(100vh - 230px)!important}
+.zoomed #fchart{height:calc(100vh - 360px)!important}
+.zoomed .vlStack{height:calc(100vh - 420px)}
+.zoomed .dayBars{height:calc(50vh - 120px)}
+.zoomed .fngHist{height:calc(100vh - 300px)}
+.zoomed .gauge{max-width:420px}
+body.zoomOn{overflow:hidden}
