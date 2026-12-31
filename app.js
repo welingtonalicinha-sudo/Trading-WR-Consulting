@@ -2378,7 +2378,7 @@ async function loadVolume(force) {
     p.concat(s).forEach(t => { if (!VL.ids.has(t.id)) { VL.ids.add(t.id); VL.trades.push(t); } });
     VL.trades.sort((a, z) => a.t - z.t);
   }
-  VL.at = Date.now(); VL.busy = false; drawVolume();
+  VL.at = Date.now(); VL.busy = false; drawVolume(); loadVol2(force);
 }
 function vlWS(b) {
   VL.ws.forEach(w => { try { w.onclose = null; w.close(); } catch (e) {} }); VL.ws = [];
@@ -2446,15 +2446,18 @@ function drawVolume(loading) {
   }
   const T = VL.ratio && VL.ratio.top.length ? VL.ratio.top[VL.ratio.top.length - 1].v : null, A = VL.ratio && VL.ratio.all.length ? VL.ratio.all[VL.ratio.all.length - 1].v : null;
   $('vlWhaleTxt').textContent = T != null ? `Agora as maiores contas da Binance têm ${br((T*100).toFixed(0))}% da posição em long${A != null ? `, e o total das contas tem ${br((A*100).toFixed(0))}% em long` : ''}.${A != null && Math.abs(T - A) >= .08 ? (T > A ? ' As baleias estão mais compradas que o resto.' : ' As baleias estão mais vendidas que o resto.') : ''} No 1w usa o período diário.` : 'A Binance não tem esses dados para ' + st.sym + '.';
-  drawVolTrades();
+  drawVolTrades(); drawVol2();
 }
 function drawVolTrades() {
   if (!$('vlSizes')) return;
   const L = VL.trades; if (!L.length) { $('vlSizes').innerHTML = '<div class="dim">' + (VL.at ? 'A Binance não tem negociações de ' + esc(st.sym) + ', então a separação por tamanho não está disponível.' : 'Carregando negociações…') + '</div>'; $('vlBars').innerHTML = ''; $('vlRead').innerHTML = vlReadText(null); return; }
   const span = (L[L.length - 1].t - L[0].t)/60000, nm = ['Pequenas', 'Médias', 'Grandes'];
-  const tab = (perp) => { const S = vlStats(L.filter(t => t.perp === perp)); if (!S.tot) return ''; return `<table class="vlT"><thead><tr><th>${perp ? 'Perpétuo' : 'Spot'}</th><th>Ordens</th><th>Volume</th><th>% do volume</th><th>Compra</th><th>Saldo</th></tr></thead><tbody>` +
-    S.B.map((x, i) => `<tr><td>${nm[i]}</td><td>${x.n.toLocaleString('pt-BR')}</td><td>${usd(x.usd)}</td><td><span class="vlPct"><i style="width:${S.tot ? (x.usd/S.tot*100).toFixed(1) : 0}%"></i></span> ${S.tot ? br((x.usd/S.tot*100).toFixed(0)) + '%' : '—'}</td><td class="${x.usd ? (x.buy/x.usd > .52 ? 'pos' : x.buy/x.usd < .48 ? 'neg' : '') : ''}">${x.usd ? br((x.buy/x.usd*100).toFixed(0)) + '%' : '—'}</td><td class="${cls(x.buy - x.sell)}">${(x.buy - x.sell >= 0 ? '+' : '-') + usd(Math.abs(x.buy - x.sell))}</td></tr>`).join('') + '</tbody></table>'; };
-  $('vlSizes').innerHTML = `<div class="dim">${L.length.toLocaleString('pt-BR')} negociações, cobrindo ${span >= 120 ? br((span/60).toFixed(1)) + ' h' : Math.max(1, Math.round(span)) + ' min'}. Pequena até US$ ${VL.cfg.small.toLocaleString('pt-BR')}, grande a partir de US$ ${VL.cfg.big.toLocaleString('pt-BR')}. Saldo é compra menos venda a mercado.</div>` + tab(true) + tab(false);
+  const sgn = v => (v >= 0 ? '+' : '-') + usd(Math.abs(v));
+  const tab = (perp) => { const S = vlStats(L.filter(t => t.perp === perp)); if (!S.tot) return ''; const T = S.B.reduce((a, x) => ({n:a.n + x.n, buy:a.buy + x.buy, sell:a.sell + x.sell}), {n:0, buy:0, sell:0});
+    return `<table class="vlT"><thead><tr><th>${perp ? 'Perpétuo' : 'Spot'}</th><th>Ordens</th><th>Entrada (compra)</th><th>Saída (venda)</th><th>Líquido</th><th>% do volume</th></tr></thead><tbody>` +
+    S.B.map((x, i) => `<tr><td>${nm[i]}</td><td>${x.n.toLocaleString('pt-BR')}</td><td class="pos">${usd(x.buy)}</td><td class="neg">${usd(x.sell)}</td><td class="${cls(x.buy - x.sell)}"><b>${sgn(x.buy - x.sell)}</b></td><td><span class="vlPct"><i style="width:${S.tot ? (x.usd/S.tot*100).toFixed(1) : 0}%"></i></span> ${S.tot ? br((x.usd/S.tot*100).toFixed(0)) + '%' : '—'}</td></tr>`).join('') +
+    `<tr class="tot"><td><b>Total</b></td><td>${T.n.toLocaleString('pt-BR')}</td><td class="pos">${usd(T.buy)}</td><td class="neg">${usd(T.sell)}</td><td class="${cls(T.buy - T.sell)}"><b>${sgn(T.buy - T.sell)}</b></td><td>100%</td></tr></tbody></table>`; };
+  $('vlSizes').innerHTML = `<div class="dim">${L.length.toLocaleString('pt-BR')} negociações, cobrindo ${span >= 120 ? br((span/60).toFixed(1)) + ' h' : Math.max(1, Math.round(span)) + ' min'}. Pequena até US$ ${VL.cfg.small.toLocaleString('pt-BR')}, grande a partir de US$ ${VL.cfg.big.toLocaleString('pt-BR')}. Entrada é compra a mercado, saída é venda a mercado, e líquido é a diferença.</div>` + tab(true) + tab(false);
   const sec = TFSEC[VL.cfg.tf], G = new Map();
   L.forEach(t => { const k = Math.floor(t.t/1000/sec)*sec, g = G.get(k) || {v:[0,0,0], net:0}; const i = vlBucket(t.usd); g.v[i] += t.usd; if (i === 2) g.net += t.side*t.usd; G.set(k, g); });
   const ks = [...G.keys()].sort((a, z) => a - z).slice(-48);
@@ -2474,6 +2477,98 @@ $('vlBox').addEventListener('click', e => {
   const t = e.target.closest('[data-vtf]'); if (t) { VL.cfg.tf = t.dataset.vtf; saveVC(); loadVolume(true); return; }
   if (e.target.closest('#vlCfgOk')) { const s = num($('vlSmall').value), g = num($('vlBig').value); if (s > 0 && g > s) { VL.cfg.small = s; VL.cfg.big = g; saveVC(); drawVolTrades(); } else $('vlSizes').insertAdjacentHTML('afterbegin', '<div class="warn">A grande tem que ser maior que a pequena.</div>'); }
 });
+
+/* ---------- aba Volume, parte 2: termômetro dos indicadores, pivôs, livro de ofertas, compras e vendas ativas, fluxo de capital ---------- */
+const V2 = {sym:null, at:0, busy:false, gtf:'15m', g:{}, book:null, days:null, flow:null};
+try { const g = localStorage.getItem('vol-gtf'); if (['5m','15m','1h','4h','1d','1w'].includes(g)) V2.gtf = g; } catch (e) {}
+const vSma = (v, p) => v.map((_, i) => i < p - 1 ? null : v.slice(i - p + 1, i + 1).reduce((a, x) => a + x, 0)/p);
+const vEma = (v, p) => { const k = 2/(p + 1), o = []; let e = null; v.forEach((x, i) => { if (i < p - 1) { o.push(null); return; } e = e == null ? v.slice(0, p).reduce((a, y) => a + y, 0)/p : x*k + e*(1 - k); o.push(e); }); return o; };
+const lastOf = a => { for (let i = a.length - 1; i >= 0; i--) if (a[i] != null) return a[i]; return null; };
+async function anyCandles(b, tf, limit) {
+  for (const [e, m] of [['Binance','perp'],['Bybit','perp'],['OKX','perp'],['Bitget','perp'],['Gate','perp'],['MEXC','perp'],['Binance','spot'],['Gate','spot']]) {
+    try { const k = (await candles(e, m, b, tf, limit)).filter(x => x.close != null).sort((a, z) => a.time - z.time); if (k.length > 30) return {k, ex:e, m}; } catch (x) {}
+  }
+  return null;
+}
+function gaugeOf(k) {
+  const c = k.map(x => x.close), h = k.map(x => x.high), l = k.map(x => x.low), last = c[c.length - 1], S = {ma:[], osc:[]};
+  [10, 20, 30, 50, 100, 200].forEach(p => { if (c.length < p) return; [['EMA', vEma(c, p)], ['SMA', vSma(c, p)]].forEach(([n, a]) => { const v = lastOf(a); if (v != null) S.ma.push({n:n + ' ' + p, v, s:last > v ? 1 : last < v ? -1 : 0}); }); });
+  const r = lastOf(rsi(c, 14)); if (r != null) S.osc.push({n:'RSI 14', v:r, s:r < 30 ? 1 : r > 70 ? -1 : 0});
+  const st = i => { const hh = Math.max(...h.slice(i - 13, i + 1)), ll = Math.min(...l.slice(i - 13, i + 1)); return hh > ll ? (c[i] - ll)/(hh - ll)*100 : 50; };
+  if (c.length > 20) { const K = [], n = c.length; for (let i = n - 5; i < n; i++) K.push(vSma(Array.from({length:3}, (_, j) => st(i - 2 + j)), 3)[2]); const kN = K[K.length - 1], dN = (K[2] + K[3] + K[4])/3; S.osc.push({n:'Estocástico %K', v:kN, s:kN < 20 && kN > dN ? 1 : kN > 80 && kN < dN ? -1 : 0}); }
+  if (c.length > 25) { const tp = k.map(x => (x.high + x.low + x.close)/3), n = tp.length, w = tp.slice(n - 20), m = w.reduce((a, x) => a + x, 0)/20, md = w.reduce((a, x) => a + Math.abs(x - m), 0)/20, cci = md ? (tp[n - 1] - m)/(0.015*md) : 0; S.osc.push({n:'CCI 20', v:cci, s:cci < -100 ? 1 : cci > 100 ? -1 : 0}); }
+  if (c.length > 40) { const med = k.map(x => (x.high + x.low)/2), ao = vSma(med, 5).map((x, i) => x != null && vSma(med, 34)[i] != null ? x - vSma(med, 34)[i] : null), a1 = ao[ao.length - 1], a0 = ao[ao.length - 2]; S.osc.push({n:'Oscilador Awesome', v:a1, s:a1 > 0 && a1 > a0 ? 1 : a1 < 0 && a1 < a0 ? -1 : 0}); }
+  if (c.length > 12) { const m1 = last - c[c.length - 11], m0 = c[c.length - 2] - c[c.length - 12]; S.osc.push({n:'Momento 10', v:m1, s:m1 > 0 && m1 > m0 ? 1 : m1 < 0 && m1 < m0 ? -1 : 0}); }
+  if (c.length > 35) { const e12 = vEma(c, 12), e26 = vEma(c, 26), mac = c.map((_, i) => e12[i] != null && e26[i] != null ? e12[i] - e26[i] : null).filter(x => x != null), sig = lastOf(vEma(mac, 9)), mv = mac[mac.length - 1]; S.osc.push({n:'MACD', v:mv, s:mv > sig ? 1 : mv < sig ? -1 : 0}); }
+  if (c.length > 40) { const R = rsi(c, 14).filter(x => x != null), n = R.length, w = R.slice(n - 14), mn = Math.min(...w), mx = Math.max(...w), sr = mx > mn ? (R[n - 1] - mn)/(mx - mn)*100 : 50; S.osc.push({n:'RSI estocástico', v:sr, s:sr < 20 ? 1 : sr > 80 ? -1 : 0}); }
+  if (c.length > 15) { const n = c.length, hh = Math.max(...h.slice(n - 14)), ll = Math.min(...l.slice(n - 14)), wr = hh > ll ? (hh - last)/(hh - ll)*-100 : -50; S.osc.push({n:'Williams %R', v:wr, s:wr < -80 ? 1 : wr > -20 ? -1 : 0}); }
+  const cnt = L => ({b:L.filter(x => x.s > 0).length, n:L.filter(x => !x.s).length, s:L.filter(x => x.s < 0).length});
+  const all = S.ma.concat(S.osc), C = cnt(all), score = all.length ? (C.b - C.s)/all.length : 0;
+  const prev = k[k.length - 2], P = prev ? (prev.high + prev.low + prev.close)/3 : null, rg = prev ? prev.high - prev.low : null;
+  const piv = prev ? {P, cl:{R3:prev.high + 2*(P - prev.low), R2:P + rg, R1:2*P - prev.low, S1:2*P - prev.high, S2:P - rg, S3:prev.low - 2*(prev.high - P)}, fb:{R3:P + rg, R2:P + .618*rg, R1:P + .382*rg, S1:P - .382*rg, S2:P - .618*rg, S3:P - rg}} : null;
+  return {S, C, cm:cnt(S.ma), co:cnt(S.osc), score, piv, last};
+}
+const gLabel = s => s <= -.5 ? ['Venda forte', 'neg'] : s <= -.1 ? ['Venda', 'neg'] : s < .1 ? ['Neutro', 'warnc'] : s < .5 ? ['Compra', 'pos'] : ['Compra forte', 'pos'];
+async function loadVol2(force) {
+  const b = st.sym; if (V2.busy) return; if (!force && V2.sym === b && Date.now() - V2.at < 55e3) { drawVol2(); return; }
+  V2.busy = true; if (V2.sym !== b) { V2.g = {}; V2.book = null; V2.days = null; V2.flow = null; } V2.sym = b;
+  const tfs = ['5m','15m','1h','4h','1d','1w'];
+  await Promise.all(tfs.map(async tf => { const r = await anyCandles(b, tf, 260).catch(() => null); if (b === st.sym) V2.g[tf] = r ? {...gaugeOf(r.k), ex:r.ex, m:r.m} : {err:true}; }));
+  const depth = async perp => { const j = await getJSON(perp ? `https://fapi.binance.com/fapi/v1/depth?symbol=${b}USDT&limit=1000` : `https://api.binance.com/api/v3/depth?symbol=${b}USDT&limit=1000`);
+    const bids = (j.bids || []).map(x => [num(x[0]), num(x[1])]), asks = (j.asks || []).map(x => [num(x[0]), num(x[1])]); if (!bids.length || !asks.length) throw new Error('vazio');
+    const mid = (bids[0][0] + asks[0][0])/2, sumIn = (L, f) => L.filter(x => Math.abs(x[0]/mid - 1) <= f).reduce((a, x) => a + x[0]*x[1], 0);
+    return {mid, b2:sumIn(bids, .02), a2:sumIn(asks, .02), b10:sumIn(bids, .1), a10:sumIn(asks, .1), bAll:sumIn(bids, 9), aAll:sumIn(asks, 9)}; };
+  const [bp, bs] = await Promise.all([depth(true).catch(() => null), depth(false).catch(() => null)]); V2.book = {p:bp, s:bs};
+  const daily = async perp => (await getJSON(perp ? `https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=1d&limit=7` : `https://api.binance.com/api/v3/klines?symbol=${b}USDT&interval=1d&limit=7`)).slice(-7).map(k => ({time:Math.floor(k[0]/1000), buy:num(k[10]), sell:num(k[7]) - num(k[10])}));
+  const [dp, ds] = await Promise.all([daily(true).catch(() => null), daily(false).catch(() => null)]); V2.days = {p:dp, s:ds};
+  try { const k = await getJSON(`https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=1h&limit=168`); let cum = 0; V2.flow = k.slice(-168).map(x => { const net = 2*num(x[10]) - num(x[7]); cum += net; return {time:Math.floor(x[0]/1000), net, cum, price:num(x[4])}; }); } catch (e) { V2.flow = null; }
+  V2.at = Date.now(); V2.busy = false; if (st.tab === 'volume' && b === st.sym) drawVol2();
+}
+let VF = null;
+function gaugeSVG(score) {
+  const a = Math.PI*(1 - (score + 1)/2), cx = 110, cy = 100, r = 80, x = cx + Math.cos(a)*(r - 18), y = cy - Math.sin(a)*(r - 18);
+  return `<svg viewBox="0 0 220 120" class="gauge"><defs><linearGradient id="gg" x1="0" x2="1"><stop offset="0" stop-color="#ef5350"/><stop offset=".5" stop-color="#f0b90b"/><stop offset="1" stop-color="#26a69a"/></linearGradient></defs>` +
+    `<path d="M30 100 A80 80 0 0 1 190 100" fill="none" stroke="url(#gg)" stroke-width="12" stroke-linecap="round"/>` +
+    `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="6" fill="currentColor"/>` +
+    `<text x="18" y="116" class="gl">Venda forte</text><text x="202" y="116" text-anchor="end" class="gl">Compra forte</text></svg>`;
+}
+function drawVol2() {
+  const box = $('vlBox'); if (!box || !$('vlKpis')) return;
+  if (!$('vl2')) { box.querySelector('#vlRead').insertAdjacentHTML('afterend', `<div id="vl2"><h3>Termômetro dos indicadores <span class="dim">(médias e osciladores por tempo gráfico)</span></h3><div class="seg" id="vlGtf"></div><div id="vlGauge" class="vlGauge"></div>` +
+      `<h3>Ordens abertas no livro <span class="dim">(Binance, compras e vendas esperando)</span></h3><div id="vlBook"></div>` +
+      `<h3>Compras e vendas ativas <span class="dim">(Binance, a mercado, por dia)</span></h3><div id="vlDays"></div>` +
+      `<h3>Fluxo de capital no perpétuo <span class="dim">(Binance, compra a mercado menos venda, por hora, 7 dias)</span></h3><div id="vlFlowK" class="kpis"></div><div class="vlLeg"><i style="background:#26a69a"></i>Entrada líquida na hora <i style="background:#f0b90b"></i>Acumulado (escala da esquerda) <i style="background:#c9d1d9"></i>Preço</div><div id="vlFlow" class="vlChart sm"></div></div>`); }
+  $('vlGtf').innerHTML = ['5m','15m','1h','4h','1d','1w'].map(t => { const g = V2.g[t], L = g && !g.err ? gLabel(g.score) : null; return `<button data-gtf="${t}"${t === V2.gtf ? ' class="on"' : ''}>${t}${L ? ` <span class="${L[1]}">●</span>` : ''}</button>`; }).join('');
+  const g = V2.g[V2.gtf];
+  if (!g) $('vlGauge').innerHTML = '<div class="dim">Calculando…</div>';
+  else if (g.err) $('vlGauge').innerHTML = '<div class="dim">Sem gráfico de ' + esc(st.sym) + ' neste tempo.</div>';
+  else { const L = gLabel(g.score), row = (n, C, l) => `<tr><td>${n}</td><td class="${gLabel((C.b - C.s)/Math.max(1, C.b + C.n + C.s))[1]}">${gLabel((C.b - C.s)/Math.max(1, C.b + C.n + C.s))[0]}</td><td class="neg">Venda ${C.s}</td><td class="warnc">Neutro ${C.n}</td><td class="pos">Compra ${C.b}</td></tr>`;
+    const P = g.piv, pv = P ? `<table class="vlT piv"><thead><tr><th>Pivô (${V2.gtf})</th><th>Clássico</th><th>Fibonacci</th></tr></thead><tbody>${['R3','R2','R1'].map(r => `<tr><td>${r}</td><td>${px(P.cl[r])}</td><td>${px(P.fb[r])}</td></tr>`).join('')}<tr><td><b>PP</b></td><td><b>${px(P.P)}</b></td><td><b>${px(P.P)}</b></td></tr>${['S1','S2','S3'].map(r => `<tr><td>${r}</td><td>${px(P.cl[r])}</td><td>${px(P.fb[r])}</td></tr>`).join('')}</tbody></table><div class="dim">Calculado pelo candle anterior de ${V2.gtf}. Preço agora ${px(g.last)}.</div>` : '';
+    $('vlGauge').innerHTML = `<div class="gWrap"><div class="gCol">${gaugeSVG(g.score)}<div class="gTxt ${L[1]}">${L[0]}</div><div class="gCnt"><span class="neg">Venda ${g.C.s}</span><span class="warnc">Neutro ${g.C.n}</span><span class="pos">Compra ${g.C.b}</span></div>` +
+      `<table class="vlT"><tbody>${row('Médias móveis', g.cm)}${row('Osciladores', g.co)}</tbody></table>` +
+      `<details><summary class="dim">Ver cada indicador</summary><table class="vlT">${g.S.ma.concat(g.S.osc).map(x => `<tr><td>${x.n}</td><td>${Math.abs(x.v) >= 1e4 || x.n.startsWith('EMA') || x.n.startsWith('SMA') ? px(x.v) : br(x.v.toFixed(2))}</td><td class="${x.s > 0 ? 'pos' : x.s < 0 ? 'neg' : 'warnc'}">${x.s > 0 ? 'Compra' : x.s < 0 ? 'Venda' : 'Neutro'}</td></tr>`).join('')}</table></details>` +
+      `<div class="dim">Gráfico ${esc(g.ex)} ${g.m === 'perp' ? 'perpétuo' : 'spot'}.</div></div><div class="gCol">${pv}</div></div>`; }
+  const bk = V2.book, bookRow = (n, x) => { if (!x) return `<tr><td>${n}</td><td colspan="4" class="dim">A Binance não tem este mercado para ${esc(st.sym)}.</td></tr>`;
+    const cell = (b, a) => { const t = b + a || 1; return `<td><span class="bkBar"><i class="pos" style="width:${(b/t*100).toFixed(1)}%"></i><i class="neg" style="width:${(a/t*100).toFixed(1)}%"></i></span><span class="pos">${usd(b)}</span> x <span class="neg">${usd(a)}</span> <b class="${cls(b - a)}">${(b - a >= 0 ? '+' : '-') + usd(Math.abs(b - a))}</b></td>`; };
+    return `<tr><td>${n}</td>${cell(x.b2, x.a2)}${cell(x.b10, x.a10)}</tr>`; };
+  $('vlBook').innerHTML = bk ? `<table class="vlT book"><thead><tr><th></th><th>Até 2% do preço: compra x venda e saldo</th><th>Até 10% do preço</th></tr></thead><tbody>${bookRow('Perpétuo', bk.p)}${bookRow('Spot', bk.s)}</tbody></table><div class="dim">Ordens limitadas esperando no livro (até 1.000 níveis de cada lado). Saldo positivo quer dizer mais compra esperando que venda. Ordens podem ser canceladas a qualquer momento.</div>` : '<div class="dim">Carregando…</div>';
+  const dd = V2.days, sum = (L, n) => L ? L.slice(-n).reduce((a, x) => ({b:a.b + x.buy, s:a.s + x.sell}), {b:0, s:0}) : null;
+  const dayBlock = (nm, L) => { if (!L || !L.length) return `<div class="dim">${nm}: a Binance não tem este mercado para ${esc(st.sym)}.</div>`; const s3 = sum(L, 3), s7 = sum(L, 7), mx = Math.max(...L.map(x => Math.max(x.buy, x.sell))) || 1;
+    return `<div class="dayBox"><b>${nm}</b><div class="kpis">${kpi('3 dias: saldo', (s3.b - s3.s >= 0 ? '+' : '-') + usd(Math.abs(s3.b - s3.s)), 'compras ' + usd(s3.b) + ' · vendas ' + usd(s3.s), cls(s3.b - s3.s))}${kpi('7 dias: saldo', (s7.b - s7.s >= 0 ? '+' : '-') + usd(Math.abs(s7.b - s7.s)), 'compras ' + usd(s7.b) + ' · vendas ' + usd(s7.s), cls(s7.b - s7.s))}</div>` +
+      `<div class="dayBars">${L.map(x => { const d = new Date(x.time*1000); return `<div class="dayCol" title="${d.toLocaleDateString('pt-BR')}: compras ${usd(x.buy)}, vendas ${usd(x.sell)}"><div class="dayPair"><i class="pos" style="height:${(x.buy/mx*100).toFixed(1)}%"></i><i class="neg" style="height:${(x.sell/mx*100).toFixed(1)}%"></i></div><em>${d.toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit', timeZone:'UTC'})}</em></div>`; }).join('')}</div></div>`; };
+  $('vlDays').innerHTML = dd ? `<div class="cols">${dayBlock('Perpétuo', dd.p)}${dayBlock('Spot', dd.s)}</div><div class="vlLeg"><i style="background:#26a69a"></i>Compra a mercado <i style="background:#ef5350"></i>Venda a mercado <span>· dias em UTC; o de hoje ainda está aberto</span></div>` : '<div class="dim">Carregando…</div>';
+  if (LW && $('vlFlow')) {
+    if (!VF) { VF = LW.createChart($('vlFlow'), {...base, autoSize:true, leftPriceScale:{visible:true, borderColor:'#2a313c'}, timeScale:{...base.timeScale, timeVisible:true}});
+      VF.net = VF.addHistogramSeries({priceFormat:{type:'volume'}, priceLineVisible:false, lastValueVisible:false, priceScaleId:'net'}); VF.net.priceScale().applyOptions({scaleMargins:{top:.7, bottom:0}});
+      VF.cum = VF.addLineSeries({color:'#f0b90b', lineWidth:2, priceScaleId:'left', priceLineVisible:false, priceFormat:{type:'volume'}});
+      VF.px = VF.addLineSeries({color:'#c9d1d9', lineWidth:1, priceLineVisible:false}); }
+    const F = V2.flow || [], nsum = h => F.slice(-h).reduce((a, x) => a + x.net, 0);
+    if ($('vlFlowK')) $('vlFlowK').innerHTML = F.length ? [24, 72, 120, 168].map(h => { const v = nsum(h); return kpi('Entrada líquida ' + (h === 24 ? '24h' : h/24 + ' dias'), (v >= 0 ? '+' : '-') + usd(Math.abs(v)), '', cls(v)); }).join('') : '<div class="dim">A Binance não tem perpétuo de ' + esc(st.sym) + '.</div>';
+    VF.net.setData(F.map(x => ({time:x.time + tz, value:x.net, color:x.net >= 0 ? 'rgba(38,166,154,.8)' : 'rgba(239,83,80,.8)'})));
+    VF.cum.setData(F.map(x => ({time:x.time + tz, value:x.cum}))); VF.px.setData(F.map(x => ({time:x.time + tz, value:x.price}))); VF.timeScale().fitContent();
+  }
+}
+$('vlBox').addEventListener('click', e => { const b = e.target.closest('[data-gtf]'); if (!b) return; V2.gtf = b.dataset.gtf; try { localStorage.setItem('vol-gtf', V2.gtf); } catch (x) {} drawVol2(); });
 
 indChips(); mdlCount();
 try { sideCheck(); } catch (e) {}
