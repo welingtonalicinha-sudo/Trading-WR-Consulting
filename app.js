@@ -2062,17 +2062,19 @@ function drawAskPop() {
   $('askPop').innerHTML = `<div class="popHead"><b>Pedir avaliação ao Claude</b><button data-close>Fechar</button></div>` +
     `<label class="dim">Sua pergunta<textarea id="askQ" rows="3">${esc(`Faça uma avaliação técnica de ${st.sym} agora${has ? ', considerando minha posição' : ''}.`)}</textarea></label>` +
     (has ? `<label class="mrow"><input type="checkbox" id="askPos" checked> Incluir minhas entradas em ${esc(st.sym)}</label>` : '') +
-    `<div class="row" style="margin:6px 0"><button id="askCopy" class="on">Copiar pedido</button><a class="btnlink" href="https://claude.ai/messages" target="_blank" rel="noopener noreferrer">Abrir o Claude</a></div><div id="askMsg" class="dim"></div>` +
+    `<div class="row" style="margin:6px 0"><a id="askApp" class="btnlink on" href="claude://claude.ai/new">Abrir no app do Claude</a><button id="askCopy">Copiar pedido</button><a class="btnlink" href="https://claude.ai/messages" target="_blank" rel="noopener noreferrer">Abrir no navegador</a></div><div id="askMsg" class="dim"></div>` +
     `<details><summary class="dim">Ver o que vai no pedido</summary><pre id="askPrev" class="askPrev"></pre></details>` +
     `<label class="dim" style="display:block;margin-top:10px">Resposta do Claude (cole aqui)<textarea id="askA" rows="4" placeholder="Copie a minha resposta no chat e cole aqui"></textarea></label>` +
     `<div class="row" style="margin:6px 0"><button id="askPaste">Colar</button><button id="askSave" class="on">Guardar resposta</button></div><div id="askMsg2" class="dim"></div>` +
     `<h3 style="margin:10px 0 4px;font-size:14px">Avaliações de ${esc(st.sym)}</h3><div id="askHist">${askHist()}</div>` +
-    `<div class="note">Copie o pedido, abra o Claude e cole na conversa. Eu respondo lá, com os dados do painel e o que eu já sei de você. Depois copie a resposta e cole acima: ela fica guardada com data, hora e preço neste navegador, e vai junto no código de Exportar da aba Notas.</div>`;
-  $('askPrev').textContent = snapshotText($('askQ').value);
+    `<div class="note">"Abrir no app do Claude" abre o aplicativo instalado numa conversa nova, com o pedido já escrito: é só conferir e enviar. A página não consegue enviar sozinha nem ler a minha resposta, então copie a resposta e cole acima para guardar: ela fica com data, hora e preço neste navegador e vai junto no Exportar da aba Notas. Essa conversa nova é do Claude comum, não da conversa do canal trading; para falar comigo no canal, use Copiar pedido e cole lá.</div>`;
+  askRefresh();
 }
 $('askBtn').addEventListener('click', () => POP.ask ? closePops() : openPop('ask'));
-$('askPop').addEventListener('input', () => { if ($('askPrev')) $('askPrev').textContent = snapshotText($('askQ').value); });
-$('askPop').addEventListener('change', () => { if ($('askPrev')) $('askPrev').textContent = snapshotText($('askQ').value); });
+/* link oficial do app do Claude (claude://claude.ai/new?q=), que abre uma conversa nova com o pedido já escrito; o envio é seu */
+function askRefresh() { if (!$('askPrev')) return; const t = snapshotText($('askQ').value); $('askPrev').textContent = t; if ($('askApp')) $('askApp').href = 'claude://claude.ai/new?q=' + encodeURIComponent(t.slice(0, 13000)); }
+$('askPop').addEventListener('input', askRefresh);
+$('askPop').addEventListener('change', askRefresh);
 $('askPop').addEventListener('click', e => {
   if (e.target.closest('button[data-close]')) { closePops(); return; }
   const del = e.target.closest('[data-avdel]');
