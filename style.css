@@ -315,7 +315,7 @@ body.fsOn{overflow:hidden}
 @media(min-width:1280px){
   section[data-pane="volume"] > h2{display:none}
   .vlTop{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;align-items:stretch}
-  .vlTop .kpis{margin:0;grid-template-columns:repeat(5,minmax(0,1fr))}
+  .vlTop .kpis{margin:0;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
   .vlTop .vlRead{margin:0;font-size:14px}
   .vlTop .vlRead p{margin:6px 0}
   .vlGrid{gap:10px;margin-top:10px}
@@ -377,3 +377,8 @@ body.fsOn{overflow:hidden}
 .zoomed .fngHist{height:calc(100vh - 300px)}
 .zoomed .gauge{max-width:420px}
 body.zoomOn{overflow:hidden}
+.szCfg{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:13px}
+.szRow{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.szRow input{width:7.5em}
+.szBtns{display:flex;gap:6px;flex-wrap:wrap}
+.szBtns button{min-height:30px;padding:2px 10px;font-size:12px}

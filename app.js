@@ -2349,6 +2349,38 @@ async function aggTrades(perp, b, pages) {
   }
   const seen = new Set(); return out.filter(t => !seen.has(t.a) && seen.add(t.a)).map(t => ({id:(perp ? 'p' : 's') + t.a, t:t.T, usd:num(t.p)*num(t.q), side:t.m ? -1 : 1, perp}));
 }
+
+/* outras corretoras quando a Binance não tem o mercado: a de maior volume do token no momento */
+const nfmt = v => Number(v).toLocaleString('pt-BR');
+function exByVol(perp) {
+  const L = EXS.filter(e => e !== 'Binance').map(e => { const r = D.rowsSym === st.sym && D.rows[e]; const x = r && (perp ? r.perp : r.spot); return [e, x && x.vol || 0]; }).filter(x => x[1] > 0).sort((a, z) => z[1] - a[1]);
+  const rest = ['Bybit','Gate','OKX','Bitget','MEXC'].filter(e => !L.some(x => x[0] === e)).map(e => [e, 0]);
+  return L.concat(rest).map(x => x[0]);
+}
+async function exTrades(ex, perp, b) {
+  if (ex === 'Bybit') { const j = await getJSON(`https://api.bybit.com/v5/market/recent-trade?category=${perp ? 'linear' : 'spot'}&symbol=${b}USDT&limit=1000`); return ((j.result && j.result.list) || []).map(t => ({id:'y' + (perp ? 'p' : 's') + t.execId, t:+t.time, usd:num(t.price)*num(t.size), side:t.side === 'Buy' ? 1 : -1, perp})); }
+  if (ex === 'Bitget') { const j = await getJSON(perp ? `https://api.bitget.com/api/v2/mix/market/fills?symbol=${b}USDT&productType=USDT-FUTURES&limit=100` : `https://api.bitget.com/api/v2/spot/market/fills?symbol=${b}USDT&limit=100`); return (j.data || []).map(t => ({id:'b' + (perp ? 'p' : 's') + t.tradeId, t:+t.ts, usd:num(t.price)*num(t.size), side:t.side === 'buy' ? 1 : -1, perp})); }
+  if (perp) return [];
+  if (ex === 'Gate') { const j = await getJSON(`https://api.gateio.ws/api/v4/spot/trades?currency_pair=${b}_USDT&limit=1000`); return (Array.isArray(j) ? j : []).map(t => ({id:'g' + t.id, t:Math.round(num(t.create_time_ms)), usd:num(t.price)*num(t.amount), side:t.side === 'buy' ? 1 : -1, perp:false})); }
+  if (ex === 'OKX') { const j = await getJSON(`https://www.okx.com/api/v5/market/trades?instId=${b}-USDT&limit=500`); return (j.data || []).map(t => ({id:'o' + t.tradeId, t:+t.ts, usd:num(t.px)*num(t.sz), side:t.side === 'buy' ? 1 : -1, perp:false})); }
+  if (ex === 'MEXC') { const j = await getJSON(`https://api.mexc.com/api/v3/trades?symbol=${b}USDT&limit=1000`); return (Array.isArray(j) ? j : []).map(t => ({id:'m' + t.time + '-' + t.price + '-' + t.qty, t:+t.time, usd:num(t.quoteQty) || num(t.price)*num(t.qty), side:t.isBuyerMaker ? -1 : 1, perp:false})); }
+  return [];
+}
+async function exDepth(ex, perp, b) {
+  let bids, asks;
+  if (ex === 'Binance') { const j = await getJSON(perp ? `https://fapi.binance.com/fapi/v1/depth?symbol=${b}USDT&limit=1000` : `https://api.binance.com/api/v3/depth?symbol=${b}USDT&limit=1000`); bids = j.bids; asks = j.asks; }
+  else if (ex === 'Bybit') { const j = await getJSON(`https://api.bybit.com/v5/market/orderbook?category=${perp ? 'linear' : 'spot'}&symbol=${b}USDT&limit=${perp ? 500 : 200}`); bids = j.result && j.result.b; asks = j.result && j.result.a; }
+  else if (ex === 'Bitget') { const j = await getJSON(perp ? `https://api.bitget.com/api/v2/mix/market/merge-depth?symbol=${b}USDT&productType=USDT-FUTURES&limit=max` : `https://api.bitget.com/api/v2/spot/market/orderbook?symbol=${b}USDT&type=step0&limit=150`); bids = j.data && j.data.bids; asks = j.data && j.data.asks; }
+  else if (!perp && ex === 'Gate') { const j = await getJSON(`https://api.gateio.ws/api/v4/spot/order_book?currency_pair=${b}_USDT&limit=1000`); bids = j.bids; asks = j.asks; }
+  else if (!perp && ex === 'OKX') { const j = await getJSON(`https://www.okx.com/api/v5/market/books?instId=${b}-USDT&sz=400`); bids = j.data && j.data[0] && j.data[0].bids; asks = j.data && j.data[0] && j.data[0].asks; }
+  else if (!perp && ex === 'MEXC') { const j = await getJSON(`https://api.mexc.com/api/v3/depth?symbol=${b}USDT&limit=1000`); bids = j.bids; asks = j.asks; }
+  bids = (bids || []).map(x => [num(x[0]), num(x[1])]).filter(x => x[0] > 0); asks = (asks || []).map(x => [num(x[0]), num(x[1])]).filter(x => x[0] > 0);
+  if (!bids.length || !asks.length) throw new Error('vazio');
+  const mid = (bids[0][0] + asks[0][0])/2, sumIn = (L, f) => L.filter(x => Math.abs(x[0]/mid - 1) <= f).reduce((a, x) => a + x[0]*x[1], 0);
+  return {ex, mid, b2:sumIn(bids, .02), a2:sumIn(asks, .02), b10:sumIn(bids, .1), a10:sumIn(asks, .1)};
+}
+async function firstOk(list, f) { for (const ex of list) { try { const r = await f(ex); if (r && (!Array.isArray(r) || r.length)) return [ex, r]; } catch (e) {} } return [null, null]; }
+function niceNum(v) { if (!(v > 0)) return 1; const e = Math.pow(10, Math.floor(Math.log10(v))), m = v/e; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10)*e; }
 async function loadVolume(force) {
   const b = st.sym, tf = VL.cfg.tf;
   if (VL.busy) return; if (!force && VL.sym === b && VL.tf === tf && Date.now() - VL.at < 55e3) { drawVolume(); return; }
@@ -2374,10 +2406,14 @@ async function loadVolume(force) {
   if (b !== st.sym || tf !== VL.cfg.tf) { VL.busy = false; return; }
   VL.rows = [...map.values()].sort((a, z) => a.time - z.time).slice(-limit); VL.ex = ex; VL.bn = {s:bnS, p:bnP}; VL.ratio = ratio;
   if (!VL.trades.length) {
-    const [p, s] = await Promise.all([aggTrades(true, b, 8).catch(() => []), aggTrades(false, b, 4).catch(() => [])]);
+    let [p, s] = await Promise.all([aggTrades(true, b, 8).catch(() => []), aggTrades(false, b, 4).catch(() => [])]);
+    VL.src = {perp:p.length ? 'Binance' : null, spot:s.length ? 'Binance' : null};
+    if (!p.length) { const [ex, r] = await firstOk(exByVol(true), e => exTrades(e, true, b)); if (r) { p = r; VL.src.perp = ex; } }
+    if (!s.length) { const [ex, r] = await firstOk(exByVol(false), e => exTrades(e, false, b)); if (r) { s = r; VL.src.spot = ex; } }
     p.concat(s).forEach(t => { if (!VL.ids.has(t.id)) { VL.ids.add(t.id); VL.trades.push(t); } });
     VL.trades.sort((a, z) => a.t - z.t);
-  }
+  } else await vlPollFallback(b);
+  try { const j = await cmcData(); const c = cmcPick(j, b); VL.cmc = c && (c.sure || !c.others) ? c : null; } catch (e) { VL.cmc = null; }
   VL.at = Date.now(); VL.busy = false; drawVolume(); loadVol2(force);
 }
 function vlWS(b) {
@@ -2391,7 +2427,12 @@ function vlWS(b) {
     VL.ws.push(w);
   });
 }
-setInterval(() => { if (st.tab === 'volume' && !document.hidden) { drawVolTrades(); } }, 5000);
+async function vlPollFallback(b) {
+  for (const perp of [true, false]) { const ex = VL.src && VL.src[perp ? 'perp' : 'spot']; if (!ex || ex === 'Binance') continue;
+    try { (await exTrades(ex, perp, b)).forEach(t => { if (!VL.ids.has(t.id)) { VL.ids.add(t.id); VL.trades.push(t); } }); VL.trades.sort((a, z) => a.t - z.t); } catch (e) {} }
+}
+let vlTick = 0;
+setInterval(() => { if (st.tab === 'volume' && !document.hidden) { if (++vlTick % 3 === 0 && VL.sym === st.sym) vlPollFallback(st.sym); drawVolTrades(); } }, 5000);
 setInterval(() => { if (st.tab === 'volume' && !document.hidden) loadVolume(true); }, 60000);
 function vlBucket(u) { return u >= VL.cfg.big ? 2 : u >= VL.cfg.small ? 1 : 0; }
 function vlStats(list) {
@@ -2420,8 +2461,9 @@ function drawVolume(loading) {
       `<div class="vlGrid">` +
       `<div class="vlCard"><h3>Volume spot x perpétuo por candle <span class="dim">(soma das 6 corretoras)</span></h3><div class="vlLeg"><i style="background:#58a6ff"></i>Spot <i style="background:#26a69a"></i>Perpétuo <i style="background:#f0b90b"></i>Perpétuo ÷ spot (escala da esquerda)</div><div id="vlChart" class="vlChart"></div></div>` +
       `<div class="vlCard" id="vlS2"></div><div class="vlCard" id="vlS3"></div><div class="vlCard" id="vlS4"></div><div class="vlCard" id="vlS5"></div>` +
-      `<div class="vlCard"><h3>Volume por tamanho de ordem <span class="dim">(Binance, negociação a negociação)</span></h3>` +
-      `<div class="row vlCfg"><label>Pequena até US$ <input id="vlSmall" type="number" min="1" step="any" value="${VL.cfg.small}"></label><label>Grande a partir de US$ <input id="vlBig" type="number" min="1" step="any" value="${VL.cfg.big}"></label><button id="vlCfgOk">Aplicar</button></div>` +
+      `<div class="vlCard"><h3>Volume por tamanho de ordem <span class="dim">(negociação a negociação: Binance ou, se ela não tiver, a corretora de maior volume)</span></h3>` +
+      `<div class="vlCfg szCfg"><div class="szRow"><b>Pequena</b> até US$ <input id="vlSmall" type="number" min="1" step="any" value="${VL.cfg.small}"></div><div class="szRow"><b>Média</b> de US$ <span id="vlMidFrom">${nfmt(VL.cfg.small)}</span> até US$ <input id="vlBig" type="number" min="1" step="any" value="${VL.cfg.big}"></div><div class="szRow"><b>Grande</b> acima de US$ <span id="vlBigFrom">${nfmt(VL.cfg.big)}</span></div>` +
+      `<div class="szBtns"><button id="vlAuto" title="Usa as últimas negociações deste token: pequena até onde ficam 70% das ordens, grande a partir das 3% maiores">Ajustar ao token</button><button data-szp="500,10000">Token pequeno</button><button data-szp="1000,25000">Padrão</button><button data-szp="10000,250000">BTC e ETH</button></div><div id="vlCfgMsg" class="warn"></div></div>` +
       `<div id="vlSizes"></div><div id="vlBars"></div></div>` +
       `<div class="vlCard"><h3>Baleias x todos no perpétuo <span class="dim">(Binance)</span></h3><div class="vlLeg"><i style="background:#f0b90b"></i>Maiores contas: % da posição em long <i style="background:#8b949e"></i>Todas as contas: % em long</div><div id="vlWhale" class="vlChart sm"></div><div id="vlWhaleTxt" class="dim"></div></div>` +
       `</div>` +
@@ -2438,7 +2480,10 @@ function drawVolume(loading) {
   const pb = buyPct(bp), sb = buyPct(bs), lbl = VL.cfg.tf === '1w' ? 'no último candle' : 'nas últimas 24h';
   $('vlKpis').innerHTML = kpi('Spot ' + lbl, usd(sp)) + kpi('Perpétuo ' + lbl, usd(pp)) + kpi('Perpétuo ÷ spot', sp ? br((pp/sp).toFixed(1)) + 'x' : '—', pp/sp >= 5 ? 'puxado por alavancagem' : pp/sp >= 2 ? 'alavancagem alta' : 'equilibrado', pp/sp >= 5 ? 'neg' : '') +
     kpi('Compra a mercado no perpétuo', pb != null ? br((pb*100).toFixed(0)) + '%' : '—', 'Binance, ' + lbl, pb != null ? (pb > .52 ? 'pos' : pb < .48 ? 'neg' : '') : '') +
-    kpi('Compra a mercado no spot', sb != null ? br((sb*100).toFixed(0)) + '%' : '—', 'Binance, ' + lbl, sb != null ? (sb > .52 ? 'pos' : sb < .48 ? 'neg' : '') : '');
+    (() => { if (sb != null) return kpi('Compra a mercado no spot', br((sb*100).toFixed(0)) + '%', 'Binance, ' + lbl, sb > .52 ? 'pos' : sb < .48 ? 'neg' : '');
+      const src = VL.src && VL.src.spot, T = src ? vlStats(VL.trades.filter(t => !t.perp)) : null, tb = T ? T.B.reduce((a, x) => a + x.buy, 0) : 0, sh = T && T.tot ? tb/T.tot : null;
+      return kpi('Compra a mercado no spot', sh != null ? br((sh*100).toFixed(0)) + '%' : '—', sh != null ? 'últimas negociações da ' + esc(src) : 'sem spot na Binance', sh != null ? (sh > .52 ? 'pos' : sh < .48 ? 'neg' : '') : ''); })() +
+    (VL.cmc && VL.cmc.vol ? kpi('Volume 24h no CoinMarketCap', usd(VL.cmc.vol), 'todas as corretoras e DEX · cópia do robô') : '');
   if (VC) {
     VC.ps.setData(R.map(r => ({time:r.time + tz, value:r.perp})));
     VC.ss.setData(R.map(r => ({time:r.time + tz, value:r.spot})));
@@ -2456,8 +2501,8 @@ function drawVolTrades() {
   const L = VL.trades; if (!L.length) { $('vlSizes').innerHTML = '<div class="dim">' + (VL.at ? 'A Binance não tem negociações de ' + esc(st.sym) + ', então a separação por tamanho não está disponível.' : 'Carregando negociações…') + '</div>'; $('vlBars').innerHTML = ''; $('vlRead').innerHTML = vlReadText(null); return; }
   const span = (L[L.length - 1].t - L[0].t)/60000, nm = ['Pequenas', 'Médias', 'Grandes'];
   const sgn = v => (v >= 0 ? '+' : '-') + usd(Math.abs(v));
-  const tab = (perp) => { const S = vlStats(L.filter(t => t.perp === perp)); if (!S.tot) return ''; const T = S.B.reduce((a, x) => ({n:a.n + x.n, buy:a.buy + x.buy, sell:a.sell + x.sell}), {n:0, buy:0, sell:0});
-    return `<table class="vlT"><thead><tr><th>${perp ? 'Perpétuo' : 'Spot'}</th><th>Ordens</th><th>Entrada (compra)</th><th>Saída (venda)</th><th>Líquido</th><th>% do volume</th></tr></thead><tbody>` +
+  const tab = (perp) => { const S = vlStats(L.filter(t => t.perp === perp)); if (!S.tot) return `<div class="dim">${perp ? 'Perpétuo' : 'Spot'}: nenhuma corretora mostrou negociações de ${esc(st.sym)}.</div>`; const T = S.B.reduce((a, x) => ({n:a.n + x.n, buy:a.buy + x.buy, sell:a.sell + x.sell}), {n:0, buy:0, sell:0});
+    return `<table class="vlT"><thead><tr><th>${perp ? 'Perpétuo' : 'Spot'} <span class="dim">${esc((VL.src && VL.src[perp ? 'perp' : 'spot']) || '')}</span></th><th>Ordens</th><th>Entrada (compra)</th><th>Saída (venda)</th><th>Líquido</th><th>% do volume</th></tr></thead><tbody>` +
     S.B.map((x, i) => `<tr><td>${nm[i]}</td><td>${x.n.toLocaleString('pt-BR')}</td><td class="pos">${usd(x.buy)}</td><td class="neg">${usd(x.sell)}</td><td class="${cls(x.buy - x.sell)}"><b>${sgn(x.buy - x.sell)}</b></td><td><span class="vlPct"><i style="width:${S.tot ? (x.usd/S.tot*100).toFixed(1) : 0}%"></i></span> ${S.tot ? br((x.usd/S.tot*100).toFixed(0)) + '%' : '—'}</td></tr>`).join('') +
     `<tr class="tot"><td><b>Total</b></td><td>${T.n.toLocaleString('pt-BR')}</td><td class="pos">${usd(T.buy)}</td><td class="neg">${usd(T.sell)}</td><td class="${cls(T.buy - T.sell)}"><b>${sgn(T.buy - T.sell)}</b></td><td>100%</td></tr></tbody></table>`; };
   $('vlSizes').innerHTML = `<div class="dim">${L.length.toLocaleString('pt-BR')} negociações, cobrindo ${span >= 120 ? br((span/60).toFixed(1)) + ' h' : Math.max(1, Math.round(span)) + ' min'}. Pequena até US$ ${VL.cfg.small.toLocaleString('pt-BR')}, grande a partir de US$ ${VL.cfg.big.toLocaleString('pt-BR')}. Entrada é compra a mercado, saída é venda a mercado, e líquido é a diferença.</div>` + tab(true) + tab(false);
@@ -2476,9 +2521,19 @@ function vlReadText(S) {
       : p.usd/S.tot >= .5 ? `No perpétuo, ${br((p.usd/S.tot*100).toFixed(0))}% do volume recente veio de ordens pequenas: o movimento é mais de varejo.` : `No perpétuo o volume recente está dividido: ${br((gs*100).toFixed(0))}% em ordens grandes, ${br((S.B[1].usd/S.tot*100).toFixed(0))}% em médias e ${br((p.usd/S.tot*100).toFixed(0))}% em pequenas.`); }
   return out.length ? out.map(x => `<p>${x}</p>`).join('') : '';
 }
+function vlSetSizes(sm, bg) {
+  if (!(sm > 0) || !(bg > sm)) { if ($('vlCfgMsg')) $('vlCfgMsg').textContent = 'O limite da média tem que ser maior que o da pequena.'; return; }
+  VL.cfg.small = sm; VL.cfg.big = bg; saveVC(); if ($('vlCfgMsg')) $('vlCfgMsg').textContent = '';
+  if ($('vlSmall') && num($('vlSmall').value) !== sm) $('vlSmall').value = sm; if ($('vlBig') && num($('vlBig').value) !== bg) $('vlBig').value = bg;
+  if ($('vlMidFrom')) $('vlMidFrom').textContent = nfmt(sm); if ($('vlBigFrom')) $('vlBigFrom').textContent = nfmt(bg); drawVolTrades();
+}
+let vlSzT = null;
+$('vlBox').addEventListener('input', e => { if (e.target.id !== 'vlSmall' && e.target.id !== 'vlBig') return; clearTimeout(vlSzT); vlSzT = setTimeout(() => vlSetSizes(num($('vlSmall').value), num($('vlBig').value)), 400); });
 $('vlBox').addEventListener('click', e => {
   const t = e.target.closest('[data-vtf]'); if (t) { VL.cfg.tf = t.dataset.vtf; saveVC(); loadVolume(true); return; }
-  if (e.target.closest('#vlCfgOk')) { const s = num($('vlSmall').value), g = num($('vlBig').value); if (s > 0 && g > s) { VL.cfg.small = s; VL.cfg.big = g; saveVC(); drawVolTrades(); } else $('vlSizes').insertAdjacentHTML('afterbegin', '<div class="warn">A grande tem que ser maior que a pequena.</div>'); }
+  const pz = e.target.closest('[data-szp]'); if (pz) { const [s, g] = pz.dataset.szp.split(',').map(Number); vlSetSizes(s, g); return; }
+  if (e.target.closest('#vlAuto')) { const L = VL.trades.map(t => t.usd).filter(v => v > 0).sort((a, z) => a - z); if (L.length < 50) { $('vlCfgMsg').textContent = 'Ainda há poucas negociações para ajustar; espere um pouco.'; return; }
+    const s = niceNum(L[Math.floor(L.length*.7)]); let g = niceNum(L[Math.floor(L.length*.97)]); if (g <= s) g = s*10; vlSetSizes(s, g); }
 });
 
 /* ---------- aba Volume, parte 2: termômetro dos indicadores, pivôs, livro de ofertas, compras e vendas ativas, fluxo de capital ---------- */
@@ -2517,11 +2572,7 @@ async function loadVol2(force) {
   V2.busy = true; if (V2.sym !== b) { V2.g = {}; V2.book = null; V2.days = null; V2.flow = null; } V2.sym = b;
   const tfs = ['5m','15m','1h','4h','1d','1w'];
   await Promise.all(tfs.map(async tf => { const r = await anyCandles(b, tf, 260).catch(() => null); if (b === st.sym) V2.g[tf] = r ? {...gaugeOf(r.k), ex:r.ex, m:r.m} : {err:true}; }));
-  const depth = async perp => { const j = await getJSON(perp ? `https://fapi.binance.com/fapi/v1/depth?symbol=${b}USDT&limit=1000` : `https://api.binance.com/api/v3/depth?symbol=${b}USDT&limit=1000`);
-    const bids = (j.bids || []).map(x => [num(x[0]), num(x[1])]), asks = (j.asks || []).map(x => [num(x[0]), num(x[1])]); if (!bids.length || !asks.length) throw new Error('vazio');
-    const mid = (bids[0][0] + asks[0][0])/2, sumIn = (L, f) => L.filter(x => Math.abs(x[0]/mid - 1) <= f).reduce((a, x) => a + x[0]*x[1], 0);
-    return {mid, b2:sumIn(bids, .02), a2:sumIn(asks, .02), b10:sumIn(bids, .1), a10:sumIn(asks, .1), bAll:sumIn(bids, 9), aAll:sumIn(asks, 9)}; };
-  const [bp, bs] = await Promise.all([depth(true).catch(() => null), depth(false).catch(() => null)]); V2.book = {p:bp, s:bs};
+  const [bp, bs] = await Promise.all([firstOk(['Binance', ...exByVol(true)], e => exDepth(e, true, b)).then(r => r[1]), firstOk(['Binance', ...exByVol(false)], e => exDepth(e, false, b)).then(r => r[1])]); V2.book = {p:bp, s:bs};
   const vtf = VL.cfg.tf; V2.tf = vtf;
   const kl = async (perp, tf, n) => (await getJSON(perp ? `https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=${tf}&limit=${n}` : `https://api.binance.com/api/v3/klines?symbol=${b}USDT&interval=${tf}&limit=${n}`)).slice(-n).map(k => ({time:Math.floor(k[0]/1000), buy:num(k[10]), sell:num(k[7]) - num(k[10])}));
   const [dp, ds, cp, cs2] = await Promise.all([kl(true, '1d', 7).catch(() => null), kl(false, '1d', 7).catch(() => null), kl(true, vtf, 14).catch(() => null), kl(false, vtf, 14).catch(() => null)]);
@@ -2543,7 +2594,7 @@ function drawVol2() {
   if (!$('vlGauge')) {
     $('vlS2').innerHTML = `<h3>Fluxo de capital no perpétuo <span class="dim" id="vlFlowT">(Binance, compra a mercado menos venda, por candle)</span></h3><div id="vlFlowK" class="kpis"></div><div class="vlLeg"><i style="background:#26a69a"></i>Entrada líquida na hora <i style="background:#f0b90b"></i>Acumulado (escala da esquerda) <i style="background:#c9d1d9"></i>Preço</div><div id="vlFlow" class="vlChart sm"></div>`;
     $('vlS3').innerHTML = `<h3>Termômetro dos indicadores <span class="dim">(no tempo escolhido em cima; a bolinha em cada botão de tempo mostra o resultado dele)</span></h3><div id="vlGauge" class="vlGauge"></div>`;
-    $('vlS4').innerHTML = `<h3>Ordens abertas no livro <span class="dim">(Binance, compras e vendas esperando agora; não depende do tempo gráfico)</span></h3><div id="vlBook"></div>`;
+    $('vlS4').innerHTML = `<h3>Ordens abertas no livro <span class="dim">(compras e vendas esperando agora, na Binance ou na corretora de maior volume; não depende do tempo gráfico)</span></h3><div id="vlBook"></div>`;
     $('vlS5').innerHTML = `<h3>Compras e vendas ativas <span class="dim" id="vlDaysT">(Binance, a mercado, por candle)</span></h3><div id="vlDays"></div>`;
   }
   V2.gtf = VL.cfg.tf;
@@ -2557,13 +2608,14 @@ function drawVol2() {
       `<table class="vlT"><tbody>${row('Médias móveis', g.cm)}${row('Osciladores', g.co)}</tbody></table>` +
       `<details><summary class="dim">Ver cada indicador</summary><table class="vlT">${g.S.ma.concat(g.S.osc).map(x => `<tr><td>${x.n}</td><td>${Math.abs(x.v) >= 1e4 || x.n.startsWith('EMA') || x.n.startsWith('SMA') ? px(x.v) : br(x.v.toFixed(2))}</td><td class="${x.s > 0 ? 'pos' : x.s < 0 ? 'neg' : 'warnc'}">${x.s > 0 ? 'Compra' : x.s < 0 ? 'Venda' : 'Neutro'}</td></tr>`).join('')}</table></details>` +
       `<div class="dim">Gráfico ${esc(g.ex)} ${g.m === 'perp' ? 'perpétuo' : 'spot'}.</div></div><div class="gCol">${pv}</div></div>`; }
-  const bk = V2.book, bookRow = (n, x) => { if (!x) return `<tr><td>${n}</td><td colspan="4" class="dim">A Binance não tem este mercado para ${esc(st.sym)}.</td></tr>`;
+  const bk = V2.book, bookRow = (n, x) => { if (!x) return `<tr><td>${n}</td><td colspan="4" class="dim">Nenhuma das 6 corretoras mostrou o livro deste mercado para ${esc(st.sym)} agora.</td></tr>`;
     const cell = (b, a) => { const t = b + a || 1; return `<td><span class="bkBar"><i class="pos" style="width:${(b/t*100).toFixed(1)}%"></i><i class="neg" style="width:${(a/t*100).toFixed(1)}%"></i></span><span class="pos">${usd(b)}</span> x <span class="neg">${usd(a)}</span> <b class="${cls(b - a)}">${(b - a >= 0 ? '+' : '-') + usd(Math.abs(b - a))}</b></td>`; };
-    return `<tr><td>${n}</td>${cell(x.b2, x.a2)}${cell(x.b10, x.a10)}</tr>`; };
+    return `<tr><td>${n}<div class="dim">${esc(x.ex)}</div></td>${cell(x.b2, x.a2)}${cell(x.b10, x.a10)}</tr>`; };
   $('vlBook').innerHTML = bk ? `<table class="vlT book"><thead><tr><th></th><th>Até 2% do preço: compra x venda e saldo</th><th>Até 10% do preço</th></tr></thead><tbody>${bookRow('Perpétuo', bk.p)}${bookRow('Spot', bk.s)}</tbody></table><div class="dim">Ordens limitadas esperando no livro (até 1.000 níveis de cada lado). Saldo positivo quer dizer mais compra esperando que venda. Ordens podem ser canceladas a qualquer momento.</div>` : '<div class="dim">Carregando…</div>';
   const dd = V2.days, sum = (L, n) => L ? L.slice(-n).reduce((a, x) => ({b:a.b + x.buy, s:a.s + x.sell}), {b:0, s:0}) : null;
   const intra = dd && (TFSEC[dd.tf] || 0) < 86400;
-  const dayBlock = (nm, L, C) => { if (!L || !L.length) return `<div class="dim">${nm}: a Binance não tem este mercado para ${esc(st.sym)}.</div>`; const s3 = sum(L, 3), s7 = sum(L, 7); const B = C && C.length ? C : L, mx = Math.max(...B.map(x => Math.max(x.buy, x.sell))) || 1;
+  const dayBlock = (nm, L, C) => { if (!L || !L.length) { const src = VL.src && VL.src[nm === 'Perpétuo' ? 'perp' : 'spot']; const T = src && src !== 'Binance' ? vlStats(VL.trades.filter(t => t.perp === (nm === 'Perpétuo'))) : null; const tb = T ? T.B.reduce((a, x) => a + x.buy, 0) : 0, ts = T ? T.B.reduce((a, x) => a + x.sell, 0) : 0;
+    return `<div class="dayBox"><b>${nm}</b><div class="dim">A Binance não tem este mercado para ${esc(st.sym)}, e só ela informa compra e venda a mercado por candle.${T && T.tot ? ` Nas últimas negociações da ${esc(src)}: compras ${usd(tb)}, vendas ${usd(ts)}, saldo <b class="${cls(tb - ts)}">${(tb - ts >= 0 ? '+' : '-') + usd(Math.abs(tb - ts))}</b>.` : ''}</div></div>`; } const s3 = sum(L, 3), s7 = sum(L, 7); const B = C && C.length ? C : L, mx = Math.max(...B.map(x => Math.max(x.buy, x.sell))) || 1;
     return `<div class="dayBox"><b>${nm}</b><div class="kpis">${kpi('3 dias: saldo', (s3.b - s3.s >= 0 ? '+' : '-') + usd(Math.abs(s3.b - s3.s)), 'compras ' + usd(s3.b) + ' · vendas ' + usd(s3.s), cls(s3.b - s3.s))}${kpi('7 dias: saldo', (s7.b - s7.s >= 0 ? '+' : '-') + usd(Math.abs(s7.b - s7.s)), 'compras ' + usd(s7.b) + ' · vendas ' + usd(s7.s), cls(s7.b - s7.s))}</div>` +
       `<div class="dayBars">${B.map(x => { const d = new Date(x.time*1000); return `<div class="dayCol" title="${d.toLocaleString('pt-BR')}: compras ${usd(x.buy)}, vendas ${usd(x.sell)}"><div class="dayPair"><i class="pos" style="height:${(x.buy/mx*100).toFixed(1)}%"></i><i class="neg" style="height:${(x.sell/mx*100).toFixed(1)}%"></i></div><em>${intra ? d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : d.toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit', timeZone:'UTC'})}</em></div>`; }).join('')}</div></div>`; };
   if ($('vlDaysT') && dd) $('vlDaysT').textContent = `(Binance, a mercado: barras dos últimos 14 candles de ${dd.tf}; os saldos de 3 e 7 dias são sempre diários)`;
