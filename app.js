@@ -2513,7 +2513,7 @@ function gaugeOf(k) {
 }
 const gLabel = s => s <= -.5 ? ['Venda forte', 'neg'] : s <= -.1 ? ['Venda', 'neg'] : s < .1 ? ['Neutro', 'warnc'] : s < .5 ? ['Compra', 'pos'] : ['Compra forte', 'pos'];
 async function loadVol2(force) {
-  const b = st.sym; if (V2.busy) return; if (!force && V2.sym === b && Date.now() - V2.at < 55e3) { drawVol2(); return; }
+  const b = st.sym; if (V2.busy) return; if (!force && V2.sym === b && V2.tf === VL.cfg.tf && Date.now() - V2.at < 55e3) { drawVol2(); return; }
   V2.busy = true; if (V2.sym !== b) { V2.g = {}; V2.book = null; V2.days = null; V2.flow = null; } V2.sym = b;
   const tfs = ['5m','15m','1h','4h','1d','1w'];
   await Promise.all(tfs.map(async tf => { const r = await anyCandles(b, tf, 260).catch(() => null); if (b === st.sym) V2.g[tf] = r ? {...gaugeOf(r.k), ex:r.ex, m:r.m} : {err:true}; }));
@@ -2522,9 +2522,12 @@ async function loadVol2(force) {
     const mid = (bids[0][0] + asks[0][0])/2, sumIn = (L, f) => L.filter(x => Math.abs(x[0]/mid - 1) <= f).reduce((a, x) => a + x[0]*x[1], 0);
     return {mid, b2:sumIn(bids, .02), a2:sumIn(asks, .02), b10:sumIn(bids, .1), a10:sumIn(asks, .1), bAll:sumIn(bids, 9), aAll:sumIn(asks, 9)}; };
   const [bp, bs] = await Promise.all([depth(true).catch(() => null), depth(false).catch(() => null)]); V2.book = {p:bp, s:bs};
-  const daily = async perp => (await getJSON(perp ? `https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=1d&limit=7` : `https://api.binance.com/api/v3/klines?symbol=${b}USDT&interval=1d&limit=7`)).slice(-7).map(k => ({time:Math.floor(k[0]/1000), buy:num(k[10]), sell:num(k[7]) - num(k[10])}));
-  const [dp, ds] = await Promise.all([daily(true).catch(() => null), daily(false).catch(() => null)]); V2.days = {p:dp, s:ds};
-  try { const k = await getJSON(`https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=1h&limit=168`); let cum = 0; V2.flow = k.slice(-168).map(x => { const net = 2*num(x[10]) - num(x[7]); cum += net; return {time:Math.floor(x[0]/1000), net, cum, price:num(x[4])}; }); } catch (e) { V2.flow = null; }
+  const vtf = VL.cfg.tf; V2.tf = vtf;
+  const kl = async (perp, tf, n) => (await getJSON(perp ? `https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=${tf}&limit=${n}` : `https://api.binance.com/api/v3/klines?symbol=${b}USDT&interval=${tf}&limit=${n}`)).slice(-n).map(k => ({time:Math.floor(k[0]/1000), buy:num(k[10]), sell:num(k[7]) - num(k[10])}));
+  const [dp, ds, cp, cs2] = await Promise.all([kl(true, '1d', 7).catch(() => null), kl(false, '1d', 7).catch(() => null), kl(true, vtf, 14).catch(() => null), kl(false, vtf, 14).catch(() => null)]);
+  V2.days = {p:dp, s:ds, cp, cs:cs2, tf:vtf};
+  const FN = {'5m':288, '15m':288, '1h':168, '4h':180, '1d':90, '1w':52}[vtf] || 168;
+  try { const k = await getJSON(`https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=${vtf}&limit=${FN}`); let cum = 0; V2.flow = k.slice(-FN).map(x => { const net = 2*num(x[10]) - num(x[7]); cum += net; return {time:Math.floor(x[0]/1000), net, cum, price:num(x[4])}; }); } catch (e) { V2.flow = null; }
   V2.at = Date.now(); V2.busy = false; if (st.tab === 'volume' && b === st.sym) drawVol2();
 }
 let VF = null;
@@ -2538,10 +2541,10 @@ function gaugeSVG(score) {
 function drawVol2() {
   const box = $('vlBox'); if (!box || !$('vlKpis')) return;
   if (!$('vlGauge')) {
-    $('vlS2').innerHTML = `<h3>Fluxo de capital no perpétuo <span class="dim">(Binance, compra a mercado menos venda, por hora, 7 dias)</span></h3><div id="vlFlowK" class="kpis"></div><div class="vlLeg"><i style="background:#26a69a"></i>Entrada líquida na hora <i style="background:#f0b90b"></i>Acumulado (escala da esquerda) <i style="background:#c9d1d9"></i>Preço</div><div id="vlFlow" class="vlChart sm"></div>`;
+    $('vlS2').innerHTML = `<h3>Fluxo de capital no perpétuo <span class="dim" id="vlFlowT">(Binance, compra a mercado menos venda, por candle)</span></h3><div id="vlFlowK" class="kpis"></div><div class="vlLeg"><i style="background:#26a69a"></i>Entrada líquida na hora <i style="background:#f0b90b"></i>Acumulado (escala da esquerda) <i style="background:#c9d1d9"></i>Preço</div><div id="vlFlow" class="vlChart sm"></div>`;
     $('vlS3').innerHTML = `<h3>Termômetro dos indicadores <span class="dim">(no tempo escolhido em cima; a bolinha em cada botão de tempo mostra o resultado dele)</span></h3><div id="vlGauge" class="vlGauge"></div>`;
-    $('vlS4').innerHTML = `<h3>Ordens abertas no livro <span class="dim">(Binance, compras e vendas esperando)</span></h3><div id="vlBook"></div>`;
-    $('vlS5').innerHTML = `<h3>Compras e vendas ativas <span class="dim">(Binance, a mercado, por dia)</span></h3><div id="vlDays"></div>`;
+    $('vlS4').innerHTML = `<h3>Ordens abertas no livro <span class="dim">(Binance, compras e vendas esperando agora; não depende do tempo gráfico)</span></h3><div id="vlBook"></div>`;
+    $('vlS5').innerHTML = `<h3>Compras e vendas ativas <span class="dim" id="vlDaysT">(Binance, a mercado, por candle)</span></h3><div id="vlDays"></div>`;
   }
   V2.gtf = VL.cfg.tf;
   document.querySelectorAll('#vlTfs button').forEach(x => { const g = V2.g[x.dataset.vtf], L = g && !g.err ? gLabel(g.score) : null; x.innerHTML = esc(x.dataset.vtf) + (L ? ` <span class="${x.dataset.vtf === VL.cfg.tf ? '' : L[1]}" title="Termômetro: ${L[0]}">●</span>` : ''); });
@@ -2559,17 +2562,21 @@ function drawVol2() {
     return `<tr><td>${n}</td>${cell(x.b2, x.a2)}${cell(x.b10, x.a10)}</tr>`; };
   $('vlBook').innerHTML = bk ? `<table class="vlT book"><thead><tr><th></th><th>Até 2% do preço: compra x venda e saldo</th><th>Até 10% do preço</th></tr></thead><tbody>${bookRow('Perpétuo', bk.p)}${bookRow('Spot', bk.s)}</tbody></table><div class="dim">Ordens limitadas esperando no livro (até 1.000 níveis de cada lado). Saldo positivo quer dizer mais compra esperando que venda. Ordens podem ser canceladas a qualquer momento.</div>` : '<div class="dim">Carregando…</div>';
   const dd = V2.days, sum = (L, n) => L ? L.slice(-n).reduce((a, x) => ({b:a.b + x.buy, s:a.s + x.sell}), {b:0, s:0}) : null;
-  const dayBlock = (nm, L) => { if (!L || !L.length) return `<div class="dim">${nm}: a Binance não tem este mercado para ${esc(st.sym)}.</div>`; const s3 = sum(L, 3), s7 = sum(L, 7), mx = Math.max(...L.map(x => Math.max(x.buy, x.sell))) || 1;
+  const intra = dd && (TFSEC[dd.tf] || 0) < 86400;
+  const dayBlock = (nm, L, C) => { if (!L || !L.length) return `<div class="dim">${nm}: a Binance não tem este mercado para ${esc(st.sym)}.</div>`; const s3 = sum(L, 3), s7 = sum(L, 7); const B = C && C.length ? C : L, mx = Math.max(...B.map(x => Math.max(x.buy, x.sell))) || 1;
     return `<div class="dayBox"><b>${nm}</b><div class="kpis">${kpi('3 dias: saldo', (s3.b - s3.s >= 0 ? '+' : '-') + usd(Math.abs(s3.b - s3.s)), 'compras ' + usd(s3.b) + ' · vendas ' + usd(s3.s), cls(s3.b - s3.s))}${kpi('7 dias: saldo', (s7.b - s7.s >= 0 ? '+' : '-') + usd(Math.abs(s7.b - s7.s)), 'compras ' + usd(s7.b) + ' · vendas ' + usd(s7.s), cls(s7.b - s7.s))}</div>` +
-      `<div class="dayBars">${L.map(x => { const d = new Date(x.time*1000); return `<div class="dayCol" title="${d.toLocaleDateString('pt-BR')}: compras ${usd(x.buy)}, vendas ${usd(x.sell)}"><div class="dayPair"><i class="pos" style="height:${(x.buy/mx*100).toFixed(1)}%"></i><i class="neg" style="height:${(x.sell/mx*100).toFixed(1)}%"></i></div><em>${d.toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit', timeZone:'UTC'})}</em></div>`; }).join('')}</div></div>`; };
-  $('vlDays').innerHTML = dd ? `<div class="cols">${dayBlock('Perpétuo', dd.p)}${dayBlock('Spot', dd.s)}</div><div class="vlLeg"><i style="background:#26a69a"></i>Compra a mercado <i style="background:#ef5350"></i>Venda a mercado <span>· dias em UTC; o de hoje ainda está aberto</span></div>` : '<div class="dim">Carregando…</div>';
+      `<div class="dayBars">${B.map(x => { const d = new Date(x.time*1000); return `<div class="dayCol" title="${d.toLocaleString('pt-BR')}: compras ${usd(x.buy)}, vendas ${usd(x.sell)}"><div class="dayPair"><i class="pos" style="height:${(x.buy/mx*100).toFixed(1)}%"></i><i class="neg" style="height:${(x.sell/mx*100).toFixed(1)}%"></i></div><em>${intra ? d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : d.toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit', timeZone:'UTC'})}</em></div>`; }).join('')}</div></div>`; };
+  if ($('vlDaysT') && dd) $('vlDaysT').textContent = `(Binance, a mercado: barras dos últimos 14 candles de ${dd.tf}; os saldos de 3 e 7 dias são sempre diários)`;
+  $('vlDays').innerHTML = dd ? `<div class="cols">${dayBlock('Perpétuo', dd.p, dd.cp)}${dayBlock('Spot', dd.s, dd.cs)}</div><div class="vlLeg"><i style="background:#26a69a"></i>Compra a mercado <i style="background:#ef5350"></i>Venda a mercado <span>· o último candle ainda está aberto</span></div>` : '<div class="dim">Carregando…</div>';
   if (LW && $('vlFlow')) {
     if (!VF) { VF = LW.createChart($('vlFlow'), {...base, autoSize:true, leftPriceScale:{visible:true, borderColor:'#2a313c'}, timeScale:{...base.timeScale, timeVisible:true}});
       VF.net = VF.addHistogramSeries({priceFormat:{type:'volume'}, priceLineVisible:false, lastValueVisible:false, priceScaleId:'net'}); VF.net.priceScale().applyOptions({scaleMargins:{top:.7, bottom:0}});
       VF.cum = VF.addLineSeries({color:'#f0b90b', lineWidth:2, priceScaleId:'left', priceLineVisible:false, priceFormat:{type:'volume'}});
       VF.px = VF.addLineSeries({color:'#c9d1d9', lineWidth:1, priceLineVisible:false}); }
-    const F = V2.flow || [], nsum = h => F.slice(-h).reduce((a, x) => a + x.net, 0);
-    if ($('vlFlowK')) $('vlFlowK').innerHTML = F.length ? [24, 72, 120, 168].map(h => { const v = nsum(h); return kpi('Entrada líquida ' + (h === 24 ? '24h' : h/24 + ' dias'), (v >= 0 ? '+' : '-') + usd(Math.abs(v)), '', cls(v)); }).join('') : '<div class="dim">A Binance não tem perpétuo de ' + esc(st.sym) + '.</div>';
+    const F = V2.flow || [], now = Date.now()/1000, cover = F.length ? now - F[0].time : 0, nsum = h => F.filter(x => x.time >= now - h*3600).reduce((a, x) => a + x.net, 0);
+    if ($('vlFlowT')) $('vlFlowT').textContent = `(Binance, compra a mercado menos venda, por candle de ${V2.tf || VL.cfg.tf}, ${F.length} candles)`;
+    const wins = [[24, '24h'], [72, '3 dias'], [120, '5 dias'], [168, '7 dias'], [720, '30 dias']].filter(([h]) => h*3600 <= cover + TFSEC[V2.tf || '1h']).slice(-4);
+    if ($('vlFlowK')) $('vlFlowK').innerHTML = F.length ? (wins.length ? wins : [[cover/3600, 'no período']]).map(([h, l]) => { const v = nsum(h); return kpi('Entrada líquida ' + l, (v >= 0 ? '+' : '-') + usd(Math.abs(v)), '', cls(v)); }).join('') : '<div class="dim">A Binance não tem perpétuo de ' + esc(st.sym) + '.</div>';
     VF.net.setData(F.map(x => ({time:x.time + tz, value:x.net, color:x.net >= 0 ? 'rgba(38,166,154,.8)' : 'rgba(239,83,80,.8)'})));
     VF.cum.setData(F.map(x => ({time:x.time + tz, value:x.cum}))); VF.px.setData(F.map(x => ({time:x.time + tz, value:x.price}))); VF.timeScale().fitContent();
   }
