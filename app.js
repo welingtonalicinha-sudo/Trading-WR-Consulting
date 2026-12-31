@@ -782,10 +782,11 @@ async function loadRankVol() {
     for (let i = 0; i < top.length; i += 10) {
       await Promise.all(top.slice(i, i + 10).map(async t => {
         try {
-          const k = await getJSON(`https://fapi.binance.com/fapi/v1/klines?symbol=${t.s}USDT&interval=1d&limit=31`);
+          const k = await getJSON(`https://fapi.binance.com/fapi/v1/klines?symbol=${t.s}USDT&interval=1d&limit=61`);
           const closed = k.slice(0, -1).map(r => num(r[7])).filter(v => v != null);
           const avg = n => { const a = closed.slice(-n); return a.length ? sum(a)/a.length : null; };
-          out.push({...t, a7:avg(7), a30:avg(30)});
+          const prev = n => { const a = closed.slice(-2*n, -n); return a.length >= n*.6 ? sum(a)/a.length : null; };
+          out.push({...t, a7:avg(7), a30:avg(30), p7:prev(7), p30:prev(30), s7:sum(closed.slice(-6)) + t.v, s30:sum(closed.slice(-29)) + t.v});
         } catch (e) {}
       }));
     }
@@ -806,14 +807,17 @@ function drawRank() {
   const rk = c => c.rank ? `(${c.rank})` : '';
   const ch = (v, d = 1) => `<b class="${cls(v / 100)}">${pct(v / 100, d)}</b>`;
   const card = (title, sub, items) => `<div class="rkc"><h3>${title}</h3><div class="note">${sub}</div><ol>${items || '<li class="dim">Sem dados.</li>'}</ol></div>`;
-  let html = card('Mais buscados', 'buscas no CoinGecko, últimas 24h', RK.trend.slice(0, 10).map(t => rkItem(t.s, t.c24h != null ? ch(t.c24h) : '', rk(t), t.c24h > 0 ? 'pos' : t.c24h < 0 ? 'neg' : '')).join(''));
+  let html = card('Mais buscados', 'buscas no CoinGecko, sempre das últimas 24h (a fonte só dá 24h)', RK.trend.slice(0, 10).map(t => rkItem(t.s, t.c24h != null ? ch(t.c24h) : '', rk(t), t.c24h > 0 ? 'pos' : t.c24h < 0 ? 'neg' : '')).join(''));
   html += card('Maiores altas', `variação em ${lbl}, só tokens com mais de US$ 1 mi de volume`, up.map(c => rkItem(c.s, ch(c[key]), rk(c), 'pos')).join(''));
   html += card('Maiores quedas', `variação em ${lbl}`, dn.map(c => rkItem(c.s, ch(c[key]), rk(c), 'neg')).join(''));
-  html += card('Maior volume', 'volume das últimas 24h e quanto ele representa do market cap', vol.map(c => rkItem(c.s, `<b>${usd(c.vol)}</b>`, c.mcap ? br((c.vol / c.mcap * 100).toFixed(0)) + '% do mcap ' + rk(c) : rk(c), c[key] > 0 ? 'pos' : c[key] < 0 ? 'neg' : '')).join(''));
-  const base = P === '30d' ? 'a30' : 'a7', baseL = P === '30d' ? '30 dias' : '7 dias';
-  const V = (RK.vol || []).filter(x => x[base]).map(x => ({...x, r:x.v / x[base]})).sort((a, z) => z.r - a.r).slice(0, 10);
-  html += card('Volume: pico ou movimento que se sustenta', `volume de 24h dividido pela média diária dos últimos ${baseL}, Binance perpétuo. Acima de 3x é pico; perto de 1x é volume normal.`,
-    RK.vol ? V.map(x => rkItem(x.s, `<b class="${x.r >= 3 ? 'neg' : x.r >= 1.5 ? '' : 'pos'}">${br(x.r.toFixed(1))}x</b>`, `${usd(x.v)} hoje · média ${usd(x[base])}/dia · ${x.r >= 3 ? 'pico' : x.r >= 1.5 ? 'subindo' : 'estável'}`, x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : '')).join('')
+  if (P === '24h' || !RK.vol) html += card('Maior volume', 'volume das últimas 24h e quanto ele representa do market cap' + (P !== '24h' ? ' (buscando o volume do período na Binance…)' : ''), vol.map(c => rkItem(c.s, `<b>${usd(c.vol)}</b>`, c.mcap ? br((c.vol / c.mcap * 100).toFixed(0)) + '% do mcap ' + rk(c) : rk(c), c[key] > 0 ? 'pos' : c[key] < 0 ? 'neg' : '')).join(''));
+  else { const sk = P === '30d' ? 's30' : 's7'; html += card('Maior volume', `volume somado em ${lbl}, Binance perpétuo (40 maiores)`, [...RK.vol].filter(x => x[sk]).sort((a, z) => z[sk] - a[sk]).slice(0, 10).map(x => rkItem(x.s, `<b>${usd(x[sk])}</b>`, `média ${usd(x[sk]/(P === '30d' ? 30 : 7))}/dia`, x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : '')).join('')); }
+  const VR = P === '24h' ? {now:x => x.v, ref:x => x.a7, sub:'volume de 24h dividido pela média diária dos 7 dias anteriores', nowL:'hoje', refL:'média 7 dias'}
+    : P === '7d' ? {now:x => x.a7, ref:x => x.p7, sub:'média diária dos últimos 7 dias dividida pela média dos 7 dias antes deles', nowL:'média 7 dias', refL:'7 dias antes'}
+    : {now:x => x.a30, ref:x => x.p30, sub:'média diária dos últimos 30 dias dividida pela média dos 30 dias antes deles', nowL:'média 30 dias', refL:'30 dias antes'};
+  const V = (RK.vol || []).filter(x => VR.now(x) && VR.ref(x)).map(x => ({...x, r:VR.now(x) / VR.ref(x)})).sort((a, z) => z.r - a.r).slice(0, 10);
+  html += card('Volume: pico ou movimento que se sustenta', `${VR.sub}, Binance perpétuo. Acima de 3x é pico; perto de 1x é volume normal.`,
+    RK.vol ? (V.length ? V.map(x => rkItem(x.s, `<b class="${x.r >= 3 ? 'neg' : x.r >= 1.5 ? '' : 'pos'}">${br(x.r.toFixed(1))}x</b>`, `${usd(VR.now(x))}${P === '24h' ? '' : '/dia'} ${VR.nowL} · ${usd(VR.ref(x))}/dia ${VR.refL} · ${x.r >= 3 ? 'pico' : x.r >= 1.5 ? 'subindo' : x.r < .7 ? 'caindo' : 'estável'}`, x.chg > 0 ? 'pos' : x.chg < 0 ? 'neg' : '')).join('') : '<li class="dim">Sem histórico suficiente para este período.</li>')
       : `<li class="dim">${RK.volErr || 'Buscando os volumes diários na Binance…'}</li>`);
   $('rk').innerHTML = html;
 }
