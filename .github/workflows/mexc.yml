@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['tools/mexc.mjs', 'tools/cmc.mjs', 'tools/cmcsoc.mjs', '.github/workflows/mexc.yml']
+    paths: ['tools/mexc.mjs', 'tools/cmc.mjs', 'tools/cmcsoc.mjs', 'tools/llama.mjs', '.github/workflows/mexc.yml']
 permissions:
   contents: write
 concurrency:
@@ -25,6 +25,7 @@ jobs:
       - run: node tools/mexc.mjs
       - run: node tools/cmc.mjs || echo 'CoinMarketCap falhou'
       - run: node tools/cmcsoc.mjs || echo 'Social do CoinMarketCap falhou'
+      - run: node tools/llama.mjs || echo 'DefiLlama falhou'
       - name: Publicar no ramo data
         run: |
           cd out

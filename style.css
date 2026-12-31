@@ -382,3 +382,6 @@ body.zoomOn{overflow:hidden}
 .szRow input{width:7.5em}
 .szBtns{display:flex;gap:6px;flex-wrap:wrap}
 .szBtns button{min-height:30px;padding:2px 10px;font-size:12px}
+.evCard:not(.zoomed) .tbl.cut tbody tr:nth-child(n+4){display:none}
+.zoomed .cutHint{display:none}
+.evCard:not(.zoomed) .tbl.cut + .note{display:none}
