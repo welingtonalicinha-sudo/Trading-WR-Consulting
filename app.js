@@ -2534,11 +2534,12 @@ function gaugeSVG(score) {
 }
 function drawVol2() {
   const box = $('vlBox'); if (!box || !$('vlKpis')) return;
-  if (!$('vl2')) { box.querySelector('#vlRead').insertAdjacentHTML('afterend', `<div id="vl2"><h3>Termômetro dos indicadores <span class="dim">(médias e osciladores por tempo gráfico)</span></h3><div class="seg" id="vlGtf"></div><div id="vlGauge" class="vlGauge"></div>` +
+  if (!$('vl2')) { box.querySelector('#vlRead').insertAdjacentHTML('afterend', `<div id="vl2"><h3>Termômetro dos indicadores <span class="dim">(médias e osciladores no tempo escolhido em cima; a bolinha em cada botão de tempo mostra o resultado dele)</span></h3><div id="vlGauge" class="vlGauge"></div>` +
       `<h3>Ordens abertas no livro <span class="dim">(Binance, compras e vendas esperando)</span></h3><div id="vlBook"></div>` +
       `<h3>Compras e vendas ativas <span class="dim">(Binance, a mercado, por dia)</span></h3><div id="vlDays"></div>` +
       `<h3>Fluxo de capital no perpétuo <span class="dim">(Binance, compra a mercado menos venda, por hora, 7 dias)</span></h3><div id="vlFlowK" class="kpis"></div><div class="vlLeg"><i style="background:#26a69a"></i>Entrada líquida na hora <i style="background:#f0b90b"></i>Acumulado (escala da esquerda) <i style="background:#c9d1d9"></i>Preço</div><div id="vlFlow" class="vlChart sm"></div></div>`); }
-  $('vlGtf').innerHTML = ['5m','15m','1h','4h','1d','1w'].map(t => { const g = V2.g[t], L = g && !g.err ? gLabel(g.score) : null; return `<button data-gtf="${t}"${t === V2.gtf ? ' class="on"' : ''}>${t}${L ? ` <span class="${L[1]}">●</span>` : ''}</button>`; }).join('');
+  V2.gtf = VL.cfg.tf;
+  document.querySelectorAll('#vlTfs button').forEach(x => { const g = V2.g[x.dataset.vtf], L = g && !g.err ? gLabel(g.score) : null; x.innerHTML = esc(x.dataset.vtf) + (L ? ` <span class="${x.dataset.vtf === VL.cfg.tf ? '' : L[1]}" title="Termômetro: ${L[0]}">●</span>` : ''); });
   const g = V2.g[V2.gtf];
   if (!g) $('vlGauge').innerHTML = '<div class="dim">Calculando…</div>';
   else if (g.err) $('vlGauge').innerHTML = '<div class="dim">Sem gráfico de ' + esc(st.sym) + ' neste tempo.</div>';
@@ -2568,7 +2569,6 @@ function drawVol2() {
     VF.cum.setData(F.map(x => ({time:x.time + tz, value:x.cum}))); VF.px.setData(F.map(x => ({time:x.time + tz, value:x.price}))); VF.timeScale().fitContent();
   }
 }
-$('vlBox').addEventListener('click', e => { const b = e.target.closest('[data-gtf]'); if (!b) return; V2.gtf = b.dataset.gtf; try { localStorage.setItem('vol-gtf', V2.gtf); } catch (x) {} drawVol2(); });
 
 indChips(); mdlCount();
 try { sideCheck(); } catch (e) {}
