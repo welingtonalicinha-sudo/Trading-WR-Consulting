@@ -2416,12 +2416,15 @@ function drawVolume(loading) {
   const box = $('vlBox'); if (!box) return;
   if (!$('vlChart')) {
     box.innerHTML = `<div class="row vlBar"><div class="seg" id="vlTfs">${VTFS.map(t => `<button data-vtf="${t}">${t}</button>`).join('')}</div><span id="vlStat" class="dim"></span></div>` +
-      `<div id="vlKpis" class="kpis"></div><div id="vlRead" class="vlRead"></div>` +
-      `<h3>Volume spot x perpétuo por candle <span class="dim">(soma das 6 corretoras)</span></h3><div class="vlLeg"><i style="background:#58a6ff"></i>Spot <i style="background:#26a69a"></i>Perpétuo <i style="background:#f0b90b"></i>Perpétuo ÷ spot (escala da esquerda)</div><div id="vlChart" class="vlChart"></div>` +
-      `<h3>Volume por tamanho de ordem <span class="dim">(Binance, negociação a negociação)</span></h3>` +
+      `<div class="vlTop"><div id="vlKpis" class="kpis"></div><div id="vlRead" class="vlRead"></div></div>` +
+      `<div class="vlGrid">` +
+      `<div class="vlCard"><h3>Volume spot x perpétuo por candle <span class="dim">(soma das 6 corretoras)</span></h3><div class="vlLeg"><i style="background:#58a6ff"></i>Spot <i style="background:#26a69a"></i>Perpétuo <i style="background:#f0b90b"></i>Perpétuo ÷ spot (escala da esquerda)</div><div id="vlChart" class="vlChart"></div></div>` +
+      `<div class="vlCard" id="vlS2"></div><div class="vlCard" id="vlS3"></div><div class="vlCard" id="vlS4"></div><div class="vlCard" id="vlS5"></div>` +
+      `<div class="vlCard"><h3>Volume por tamanho de ordem <span class="dim">(Binance, negociação a negociação)</span></h3>` +
       `<div class="row vlCfg"><label>Pequena até US$ <input id="vlSmall" type="number" min="1" step="any" value="${VL.cfg.small}"></label><label>Grande a partir de US$ <input id="vlBig" type="number" min="1" step="any" value="${VL.cfg.big}"></label><button id="vlCfgOk">Aplicar</button></div>` +
-      `<div id="vlSizes"></div><div id="vlBars"></div>` +
-      `<h3>Baleias x todos no perpétuo <span class="dim">(Binance)</span></h3><div class="vlLeg"><i style="background:#f0b90b"></i>Maiores contas: % da posição em long <i style="background:#8b949e"></i>Todas as contas: % em long</div><div id="vlWhale" class="vlChart sm"></div><div id="vlWhaleTxt" class="dim"></div>` +
+      `<div id="vlSizes"></div><div id="vlBars"></div></div>` +
+      `<div class="vlCard"><h3>Baleias x todos no perpétuo <span class="dim">(Binance)</span></h3><div class="vlLeg"><i style="background:#f0b90b"></i>Maiores contas: % da posição em long <i style="background:#8b949e"></i>Todas as contas: % em long</div><div id="vlWhale" class="vlChart sm"></div><div id="vlWhaleTxt" class="dim"></div></div>` +
+      `</div>` +
       `<div class="note">Volume em US$. O spot e o perpétuo somam Binance, OKX, Bybit, Bitget, Gate e MEXC (a MEXC só quando o navegador consegue ler). O tamanho de ordem vem das negociações da Binance: cada negociação agrupa o que uma ordem executou de uma vez no mesmo preço, então uma ordem grande dividida em pedaços aparece como várias menores. O histórico por tamanho começa com as últimas negociações e cresce enquanto esta aba fica aberta. Leitura automática dos números, não recomendação.</div>`;
     vlCharts();
   }
@@ -2534,10 +2537,12 @@ function gaugeSVG(score) {
 }
 function drawVol2() {
   const box = $('vlBox'); if (!box || !$('vlKpis')) return;
-  if (!$('vl2')) { box.querySelector('#vlRead').insertAdjacentHTML('afterend', `<div id="vl2"><h3>Termômetro dos indicadores <span class="dim">(médias e osciladores no tempo escolhido em cima; a bolinha em cada botão de tempo mostra o resultado dele)</span></h3><div id="vlGauge" class="vlGauge"></div>` +
-      `<h3>Ordens abertas no livro <span class="dim">(Binance, compras e vendas esperando)</span></h3><div id="vlBook"></div>` +
-      `<h3>Compras e vendas ativas <span class="dim">(Binance, a mercado, por dia)</span></h3><div id="vlDays"></div>` +
-      `<h3>Fluxo de capital no perpétuo <span class="dim">(Binance, compra a mercado menos venda, por hora, 7 dias)</span></h3><div id="vlFlowK" class="kpis"></div><div class="vlLeg"><i style="background:#26a69a"></i>Entrada líquida na hora <i style="background:#f0b90b"></i>Acumulado (escala da esquerda) <i style="background:#c9d1d9"></i>Preço</div><div id="vlFlow" class="vlChart sm"></div></div>`); }
+  if (!$('vlGauge')) {
+    $('vlS2').innerHTML = `<h3>Fluxo de capital no perpétuo <span class="dim">(Binance, compra a mercado menos venda, por hora, 7 dias)</span></h3><div id="vlFlowK" class="kpis"></div><div class="vlLeg"><i style="background:#26a69a"></i>Entrada líquida na hora <i style="background:#f0b90b"></i>Acumulado (escala da esquerda) <i style="background:#c9d1d9"></i>Preço</div><div id="vlFlow" class="vlChart sm"></div>`;
+    $('vlS3').innerHTML = `<h3>Termômetro dos indicadores <span class="dim">(no tempo escolhido em cima; a bolinha em cada botão de tempo mostra o resultado dele)</span></h3><div id="vlGauge" class="vlGauge"></div>`;
+    $('vlS4').innerHTML = `<h3>Ordens abertas no livro <span class="dim">(Binance, compras e vendas esperando)</span></h3><div id="vlBook"></div>`;
+    $('vlS5').innerHTML = `<h3>Compras e vendas ativas <span class="dim">(Binance, a mercado, por dia)</span></h3><div id="vlDays"></div>`;
+  }
   V2.gtf = VL.cfg.tf;
   document.querySelectorAll('#vlTfs button').forEach(x => { const g = V2.g[x.dataset.vtf], L = g && !g.err ? gLabel(g.score) : null; x.innerHTML = esc(x.dataset.vtf) + (L ? ` <span class="${x.dataset.vtf === VL.cfg.tf ? '' : L[1]}" title="Termômetro: ${L[0]}">●</span>` : ''); });
   const g = V2.g[V2.gtf];
