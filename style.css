@@ -337,3 +337,29 @@ body.fsOn{overflow:hidden}
 @media(min-width:1800px){.vlGrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(min-width:3000px){.vlGrid{grid-template-columns:repeat(4,minmax(0,1fr))}.vlChart{height:240px}}
 .vlCard .kpi{background:var(--bg)}
+/* painel compacto no computador (todas as abas) */
+@media(min-width:1280px){
+  main section h2{font-size:16px;margin:12px 0 6px}
+  main section h3{margin:10px 0 4px}
+  .kpis{gap:8px;margin:8px 0}
+  .kpi{padding:7px 10px}
+  main table{font-size:13px}
+  main td,main th{padding-top:5px;padding-bottom:5px}
+  .note{margin-top:6px}
+  section[data-pane="spot"],section[data-pane="perp"]{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,30%);column-gap:16px;align-items:start}
+  section[data-pane="spot"] > h2,section[data-pane="perp"] > h2,section[data-pane="perp"] > .note{grid-column:1 / -1}
+  section[data-pane="spot"] .kpis,section[data-pane="perp"] .kpis{margin-top:0;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:0 24px;align-items:start}
+  .mkGrid{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,2.2fr);gap:0 20px;align-items:start}
+  .mkGrid .rk{margin-top:0}
+  #mkBox .kpis{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  .evGrid{display:grid;grid-template-columns:1fr;gap:10px}
+  .evCard{background:var(--panel);border-radius:10px;padding:2px 12px 8px;min-width:0}
+  .evCard h3{font-size:14px}
+  .evCard .tbl{margin:4px 0}
+}
+@media(min-width:1700px){
+  .evGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  section[data-pane="favs"] .scroll{max-width:none}
+}
+@media(min-width:2400px){.evGrid{grid-template-columns:repeat(3,minmax(0,1fr))}}

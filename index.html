@@ -6,7 +6,7 @@
 <title>Painel de trading</title>
 <meta name="theme-color" content="#0d1117">
 <meta http-equiv="Cache-Control" content="no-cache">
-<link rel="stylesheet" href="style.css?v=20261231f">
+<link rel="stylesheet" href="style.css?v=20261231g">
 </head>
 <body>
 <header>
@@ -23,7 +23,6 @@
   <button id="favBtn" class="fav" aria-label="Adicionar aos favoritos" title="Favoritos"></button>
   <div class="quote" id="quote"></div>
 </header>
-
 <div class="app">
   <nav id="tabs" aria-label="Abas">
     <button data-tab="resumo">Resumo</button>
@@ -37,10 +36,8 @@
     <button data-tab="social">Social</button>
     <button data-tab="notas">Notas</button>
   </nav>
-
   <main>
     <div class="status" id="status"><span class="err">Se esta mensagem não sumir em poucos segundos, o navegador não está rodando a página.</span></div>
-
     <section id="chartBox">
       <div class="bar">
         <select id="ex" aria-label="Corretora do gráfico"></select>
@@ -68,7 +65,6 @@
         </div>
       </div>
     </section>
-
     <section data-pane="resumo">
       <div id="resumoBody">
       <div class="kpis" id="kpis"></div>
@@ -82,22 +78,18 @@
       </div>
       </div>
     </section>
-
     <section data-pane="volume">
       <h2>Volume</h2>
       <div id="vlBox"></div>
     </section>
-
     <section data-pane="mercado">
       <h2>Sentimento do mercado</h2>
       <div id="mkBox"></div>
     </section>
-
     <section data-pane="aval">
       <h2>Avaliação de <span id="evSym"></span></h2>
       <div id="evBox"></div>
     </section>
-
     <section data-pane="favs">
       <h2>Favoritos</h2>
       <div class="bar"><input id="favAdd" placeholder="Adicionar token, ex.: PREDICT" autocomplete="off" spellcheck="false"><button id="favAddBtn">Adicionar</button></div>
@@ -105,27 +97,25 @@
       <div class="scroll"><table id="tFav"></table></div>
       <div class="note">Toque num token para abrir o painel dele. A estrela ao lado do campo do token também adiciona ou tira. Tendência e RSI no gráfico diário; "Vol. hoje" compara o volume de hoje com a média dos 7 dias anteriores. A lista fica salva só neste navegador.</div>
     </section>
-
     <section data-pane="spot">
       <h2>Spot por corretora (24h)</h2>
       <div class="scroll"><table id="tSpot"></table></div>
       <div class="kpis" id="spotKpis"></div>
     </section>
-
     <section data-pane="perp">
       <h2>Perpétuo por corretora (24h)</h2>
       <div class="scroll"><table id="tPerp"></table></div>
       <div class="kpis" id="perpKpis"></div>
       <div class="note">Long/short e variação do open interest vêm da Binance (ou da Bybit, se a Binance não listar o token).</div>
     </section>
-
     <section data-pane="funding">
+      <div class="dGrid"><div>
       <h2>Funding deste token</h2>
       <div class="scroll"><table id="tFund"></table></div>
       <h2>Histórico de funding</h2>
       <div id="fchart"></div>
       <div class="note" id="fNote"></div>
-
+      </div><div>
       <h2 id="radarSec">Radar de funding (todos os tokens)</h2>
       <div class="rctl">
         <label>Direção <select id="rDir"><option value="both">positivo e negativo</option><option value="neg">só negativo (vendidos pagam)</option><option value="pos">só positivo (comprados pagam)</option></select></label>
@@ -136,17 +126,17 @@
       <div class="status" id="rStatus"></div>
       <div class="scroll"><table id="radar"></table></div>
       <div class="note">Toque num token para abrir o painel dele. Funding negativo: vendidos pagam comprados. Positivo: comprados pagam vendidos. "Equiv. 8h" soma a taxa em 8 horas, para comparar contratos de 1h, 4h e 8h.</div>
+      </div></div>
     </section>
-
     <section data-pane="social">
-      <div id="social"></div>
+      <div class="dGrid"><div id="social"></div><div>
       <h2>Ranking do mercado</h2>
       <div class="bar"><div class="seg" id="rkPer"></div><button id="rkGo">Atualizar</button></div>
       <div class="status" id="rkStatus"></div>
       <div class="rk" id="rk"></div>
       <div class="note">Toque num token para abrir o painel dele. Fontes: CoinGecko (buscas, variação, volume e posição no ranking de market cap, entre parênteses) e Binance perpétuo (volume diário). Menções no X não entram: sem chave paga, o mais perto de "mais comentados" que dá para medir são as buscas do CoinGecko.</div>
+      </div></div>
     </section>
-
     <section data-pane="notas">
       <h2>Minhas anotações de <span id="notesSym"></span></h2>
       <textarea id="notes" placeholder="Tese, níveis, plano de entrada e saída…"></textarea>
@@ -155,9 +145,8 @@
     </section>
   </main>
 </div>
-
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
 <div id="toast" hidden></div>
-<script src="app.js?v=20261231f"></script>
+<script src="app.js?v=20261231g"></script>
 </body>
 </html>
