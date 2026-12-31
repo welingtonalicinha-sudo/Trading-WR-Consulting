@@ -346,7 +346,7 @@ body.fsOn{overflow:hidden}
   main table{font-size:13px}
   main td,main th{padding-top:5px;padding-bottom:5px}
   .note{margin-top:6px}
-  section[data-pane="spot"],section[data-pane="perp"]{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,30%);column-gap:16px;align-items:start}
+  section[data-pane="spot"].show,section[data-pane="perp"].show{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,30%);column-gap:16px;align-items:start}
   section[data-pane="spot"] > h2,section[data-pane="perp"] > h2,section[data-pane="perp"] > .note{grid-column:1 / -1}
   section[data-pane="spot"] .kpis,section[data-pane="perp"] .kpis{margin-top:0;grid-template-columns:repeat(2,minmax(0,1fr))}
   .dGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:0 24px;align-items:start}
@@ -385,3 +385,15 @@ body.zoomOn{overflow:hidden}
 .evCard:not(.zoomed) .tbl.cut tbody tr:nth-child(n+4){display:none}
 .zoomed .cutHint{display:none}
 .evCard:not(.zoomed) .tbl.cut + .note{display:none}
+
+/* aba Social em cartões */
+.socGrid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:start}
+.socGrid > .evCard{background:var(--panel);border-radius:10px;padding:2px 12px 10px;min-width:0;position:relative}
+.socGrid > .evCard h3{font-size:14px}
+.socGrid > .evCard .kpis{margin-top:4px}
+.socGrid > .wide{grid-column:1 / -1}
+@media(min-width:900px){.socGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1500px){.socGrid{grid-template-columns:repeat(3,minmax(0,1fr))}.socGrid > .wide{grid-column:span 2}}
+@media(min-width:2400px){.socGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.gAll td.cur{font-weight:600}
+.gAll tr.cur td{background:rgba(240,185,11,.08)}

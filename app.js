@@ -673,20 +673,21 @@ function readout(T) {
   return out;
 }
 
+const sCard = (h, b, cls = '') => `<div class="evCard${cls ? ' ' + cls : ''}"><h3>${h}</h3>${b}</div>`;
 function cmcSocialHTML() {
   const Ev = D.eval && D.eval.sym === st.sym ? D.eval : null;
-  if (!Ev || Ev.loading) return '<h2>No CoinMarketCap</h2><div class="dim">Buscando os dados do CoinMarketCap…</div>';
+  if (!Ev || Ev.loading) return sCard('No CoinMarketCap', '<div class="dim">Buscando os dados do CoinMarketCap…</div>');
   const C = Ev.cmc, Cs = Ev.cmcSoc;
-  if (!C) return `<h2>No CoinMarketCap</h2><div class="dim">${esc(Ev.errs && Ev.errs.cmc ? 'Sem dados: ' + Ev.errs.cmc + '.' : 'Sem dados do CoinMarketCap para este token.')}</div>`;
+  if (!C) return sCard('No CoinMarketCap', `<div class="dim">${esc(Ev.errs && Ev.errs.cmc ? 'Sem dados: ' + Ev.errs.cmc + '.' : 'Sem dados do CoinMarketCap para este token.')}</div>`);
   const dd = t => t ? new Date(t).toLocaleDateString('pt-BR') : '—';
-  return `<h2>No CoinMarketCap</h2><div class="kpis">${kpi('Watchlists', Cs && Cs.w != null ? Cs.w.toLocaleString('pt-BR') : '—', Cs && Cs.wr ? '#' + Cs.wr.toLocaleString('pt-BR') + ' entre os mais acompanhados' : 'pessoas acompanhando')}` +
+  const main = `<div class="kpis">${kpi('Watchlists', Cs && Cs.w != null ? Cs.w.toLocaleString('pt-BR') : '—', Cs && Cs.wr ? '#' + Cs.wr.toLocaleString('pt-BR') + ' entre os mais acompanhados' : 'pessoas acompanhando')}` +
     kpi('Posição', C.rank ? '#' + C.rank : '—', C.pairs ? C.pairs + ' pares de negociação' : '') + kpi('Listado desde', dd(C.added), 'primeiro registro no CMC') +
     kpi('Volume 24h', usd(C.vol), Cs && (Cs.cex || Cs.dex) ? `corretoras ${usd(Cs.cex)} · DEX ${usd(Cs.dex)}` : 'CoinMarketCap') +
     (Cs && Cs.ath ? kpi('Topo histórico', px(Cs.ath), dd(Cs.athT)) : '') + '</div>' +
     (Cs && Cs.tags && Cs.tags.length ? `<div class="note">Categorias no CMC: ${Cs.tags.map(esc).join(', ')}</div>` : '') +
-    (Cs && Cs.news && Cs.news.length ? `<h3>Notícias no CoinMarketCap</h3><ul>${Cs.news.map(n => `<li>${n[1] ? dd(n[1]) + ' · ' : ''}${n[3] && /^https:\/\/coinmarketcap\.com\//.test(n[3]) ? `<a href="${esc(n[3])}" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">${esc(n[0])}</a>` : esc(n[0])}${n[2] ? ' <span class="dim">(' + esc(n[2]) + ')</span>' : ''}</li>`).join('')}</ul>` : '') +
-    (!Cs ? '<div class="dim">As watchlists e as notícias deste token ainda não foram buscadas pelo robô; ele atualiza aos poucos os tokens mais usados.</div>' : '') +
-    '<div class="note">Os votos de alta e baixa do CoinMarketCap não entram: a consulta deles não respondeu ao robô.</div>';
+    (!Cs ? '<div class="dim">As watchlists e as notícias deste token ainda não foram buscadas pelo robô; ele atualiza aos poucos os tokens mais usados.</div>' : '');
+  const news = Cs && Cs.news && Cs.news.length ? sCard('Notícias no CoinMarketCap', `<ul class="news">${Cs.news.map(n => `<li>${n[1] ? dd(n[1]) + ' · ' : ''}${n[3] && /^https:\/\/coinmarketcap\.com\//.test(n[3]) ? `<a href="${esc(n[3])}" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">${esc(n[0])}</a>` : esc(n[0])}${n[2] ? ' <span class="dim">(' + esc(n[2]) + ')</span>' : ''}</li>`).join('')}</ul>`) : '';
+  return sCard('No CoinMarketCap', main) + news;
 }
 function socialHTML() {
   const S = D.social, b = esc(st.sym);
@@ -694,21 +695,23 @@ function socialHTML() {
     (S && S.id ? `<a href="https://www.coingecko.com/pt/moedas/${encodeURIComponent(S.id)}" target="_blank" rel="noopener">${esc(S.name)} no CoinGecko</a>` : '') +
     (S && /^[A-Za-z0-9_]{1,30}$/.test(S.twName || '') ? `<a href="https://x.com/${S.twName}" target="_blank" rel="noopener">Perfil oficial no X</a>` : '') +
     (S && S.home ? `<a href="${esc(S.home)}" target="_blank" rel="noopener">Site do projeto</a>` : '') + '</div>';
-  if (!S || S.sym !== st.sym) return '<h2>Movimentação social</h2><div class="dim">Abrindo…</div>' + links;
-  if (S.loading) return '<h2>Movimentação social</h2><div class="dim">Buscando no CoinGecko…</div>' + links;
-  if (S.err) return `<h2>Movimentação social</h2><div class="note">${esc(S.err)} <button id="socRetry" class="link">Tentar de novo</button></div>` + cmcSocialHTML() + links;
+  const grid = x => `<h2>Social de ${esc(S && S.name && S.sym === st.sym ? S.name : st.sym)}</h2><div class="socGrid">${x}</div>` + SOC_NOTE;
+  if (!S || S.sym !== st.sym) return grid(sCard('Movimentação social', '<div class="dim">Abrindo…</div>' + links));
+  if (S.loading) return grid(sCard('Movimentação social', '<div class="dim">Buscando no CoinGecko…</div>' + links));
+  if (S.err) return grid(sCard('Movimentação social', `<div class="note">${esc(S.err)} <button id="socRetry" class="link">Tentar de novo</button></div>` + links) + cmcSocialHTML());
   const circ = S.circ && (S.max || S.total) ? S.circ/(S.max || S.total) : null;
-  return `<h2>Movimentação social de ${esc(S.name)}</h2><p>${socialText(S)}</p>` +
+  const mov = `<p>${socialText(S)}</p>` +
     `<div class="kpis">${kpi('No trending do CoinGecko', S.trending >= 0 ? (S.trending + 1) + 'º lugar' : 'Não', 'buscas das últimas 24h', S.trending >= 0 ? 'pos' : '')}` +
     kpi('Sentimento CoinGecko', S.up != null ? br(S.up.toFixed(0)) + '% otimista' : '—', 'votos de usuários', S.up == null ? '' : S.up >= 60 ? 'pos' : S.up <= 40 ? 'neg' : '') +
     kpi('Usuários acompanhando', S.watch != null ? S.watch.toLocaleString('pt-BR') : '—', 'listas no CoinGecko') +
     (S.tw ? kpi('Seguidores no X', S.tw.toLocaleString('pt-BR')) : '') + (S.tg ? kpi('Membros no Telegram', S.tg.toLocaleString('pt-BR')) : '') + (S.rd ? kpi('Inscritos no Reddit', S.rd.toLocaleString('pt-BR')) : '') + '</div>' +
-    (S.up != null ? `<div class="meter"><em style="width:${S.up}%"></em></div>` : '') + cmcSocialHTML() +
-    `<h2>Fundamentos rápidos</h2><div class="kpis">${kpi('Ranking', S.rank ? S.rank + 'º' : '—')}${kpi('Market cap', usd(S.mcap))}${kpi('FDV', usd(S.fdv), S.mcap && S.fdv ? 'market cap é ' + br((S.mcap/S.fdv*100).toFixed(0)) + '% do FDV' : '')}` +
+    (S.up != null ? `<div class="meter"><em style="width:${S.up}%"></em></div>` : '') + links;
+  const fund = `<div class="kpis">${kpi('Ranking', S.rank ? S.rank + 'º' : '—')}${kpi('Market cap', usd(S.mcap))}${kpi('FDV', usd(S.fdv), S.mcap && S.fdv ? 'market cap é ' + br((S.mcap/S.fdv*100).toFixed(0)) + '% do FDV' : '')}` +
     `${kpi('Em circulação', circ != null ? br((circ*100).toFixed(1)) + '%' : '—', 'da oferta ' + (S.max ? 'máxima' : 'total'), circ != null && circ < 0.3 ? 'neg' : '')}${kpi('Distância da máxima', S.athChg != null ? br(S.athChg.toFixed(0)) + '%' : '—', '', 'neg')}</div>` +
-    (S.cats.length ? `<div class="note">Categorias: ${S.cats.map(esc).join(', ')}</div>` : '') + links +
-    (S.trend.length ? `<h2>Em alta no CoinGecko agora</h2><div class="chips">${S.trend.map(t => `<button data-sym="${esc(t.s)}">${esc(t.s)}</button>`).join('')}</div>` : '') +
-    (S.reddit && S.reddit.top.length ? '<h2>Posts recentes no Reddit</h2>' + redditList(S.reddit) : '') + SOC_NOTE;
+    (S.cats.length ? `<div class="note">Categorias: ${S.cats.map(esc).join(', ')}</div>` : '');
+  return grid(sCard('Movimentação social', mov) + cmcSocialHTML() + sCard('Fundamentos rápidos', fund) +
+    (S.trend.length ? sCard('Em alta no CoinGecko agora', `<div class="chips">${S.trend.map(t => `<button data-sym="${esc(t.s)}">${esc(t.s)}</button>`).join('')}</div><div class="dim">Toque num token para abrir o painel dele.</div>`) : '') +
+    (S.reddit && S.reddit.top.length ? sCard('Posts recentes no Reddit', redditList(S.reddit)) : ''));
 }
 
 function socialMini() {
@@ -751,7 +754,7 @@ function setTab(t, fromHash) {
   const before = mkt(); st.tab = t; save(); controls();
   if (mkt() !== before) loadCandles();
   if ((t === 'social' || t === 'resumo') && (!D.social || D.social.sym !== st.sym)) loadSocial();
-  if (t === 'social') loadRank();
+  if (t === 'mercado') loadRank();
   if ((t === 'aval' || t === 'resumo' || t === 'social') && (!D.eval || D.eval.sym !== st.sym)) setTimeout(() => { if (!D.eval || D.eval.sym !== st.sym) loadEval(); }, t === 'aval' ? 0 : 2500);
   if (t === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
   if (t === 'notas') drawSync();
@@ -2643,7 +2646,7 @@ async function loadVol2(force) {
   const b = st.sym; if (V2.busy) return; if (!force && V2.sym === b && V2.tf === VL.cfg.tf && Date.now() - V2.at < 55e3) { drawVol2(); return; }
   V2.busy = true; if (V2.sym !== b) { V2.g = {}; V2.book = null; V2.days = null; V2.flow = null; } V2.sym = b;
   const tfs = ['5m','15m','1h','4h','1d','1w'];
-  await Promise.all(tfs.map(async tf => { const r = await anyCandles(b, tf, 260).catch(() => null); if (b === st.sym) V2.g[tf] = r ? {...gaugeOf(r.k), ex:r.ex, m:r.m} : {err:true}; }));
+  await Promise.all(tfs.map(async tf => { const r = await anyCandles(b, tf, 260).catch(() => null); if (b === st.sym) V2.g[tf] = r ? {...gaugeOf(r.k), ex:r.ex, m:r.m, n:r.k.length, lt:r.k[r.k.length - 1].time} : {err:true}; }));
   const [bp, bs] = await Promise.all([firstOk(['Binance', ...exByVol(true)], e => exDepth(e, true, b)).then(r => r[1]), firstOk(['Binance', ...exByVol(false)], e => exDepth(e, false, b)).then(r => r[1])]); V2.book = {p:bp, s:bs};
   const vtf = VL.cfg.tf; V2.tf = vtf;
   const kl = async (perp, tf, n) => (await getJSON(perp ? `https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=${tf}&limit=${n}` : `https://api.binance.com/api/v3/klines?symbol=${b}USDT&interval=${tf}&limit=${n}`)).slice(-n).map(k => ({time:Math.floor(k[0]/1000), buy:num(k[10]), sell:num(k[7]) - num(k[10])}));
@@ -2665,13 +2668,13 @@ function drawVol2() {
   const box = $('vlBox'); if (!box || !$('vlKpis')) return;
   if (!$('vlGauge')) {
     $('vlS2').innerHTML = `<h3>Fluxo de capital no perpétuo <span class="dim" id="vlFlowT">(Binance, compra a mercado menos venda, por candle)</span></h3><div id="vlFlowK" class="kpis"></div><div class="vlLeg"><i style="background:#26a69a"></i>Entrada líquida na hora <i style="background:#f0b90b"></i>Acumulado (escala da esquerda) <i style="background:#c9d1d9"></i>Preço</div><div id="vlFlow" class="vlChart sm"></div>`;
-    $('vlS3').innerHTML = `<h3>Termômetro dos indicadores <span class="dim">(no tempo escolhido em cima; a bolinha em cada botão de tempo mostra o resultado dele)</span></h3><div id="vlGauge" class="vlGauge"></div>`;
+    $('vlS3').innerHTML = `<h3>Termômetro dos indicadores <span id="vlGaugeT"></span> <span class="dim">(muda com o tempo escolhido em cima; a bolinha em cada botão de tempo mostra o resultado dele)</span></h3><div id="vlGauge" class="vlGauge"></div>`;
     $('vlS4').innerHTML = `<h3>Ordens abertas no livro <span class="dim">(compras e vendas esperando agora, na Binance ou na corretora de maior volume; não depende do tempo gráfico)</span></h3><div id="vlBook"></div>`;
     $('vlS5').innerHTML = `<h3>Compras e vendas ativas <span class="dim" id="vlDaysT">(Binance, a mercado, por candle)</span></h3><div id="vlDays"></div>`;
   }
   V2.gtf = VL.cfg.tf;
   document.querySelectorAll('#vlTfs button').forEach(x => { const g = V2.g[x.dataset.vtf], L = g && !g.err ? gLabel(g.score) : null; x.innerHTML = esc(x.dataset.vtf) + (L ? ` <span class="${x.dataset.vtf === VL.cfg.tf ? '' : L[1]}" title="Termômetro: ${L[0]}">●</span>` : ''); });
-  const g = V2.g[V2.gtf];
+  const g = V2.g[V2.gtf]; if ($('vlGaugeT')) $('vlGaugeT').textContent = 'no ' + V2.gtf;
   if (!g) $('vlGauge').innerHTML = '<div class="dim">Calculando…</div>';
   else if (g.err) $('vlGauge').innerHTML = '<div class="dim">Sem gráfico de ' + esc(st.sym) + ' neste tempo.</div>';
   else { const L = gLabel(g.score), row = (n, C, l) => `<tr><td>${n}</td><td class="${gLabel((C.b - C.s)/Math.max(1, C.b + C.n + C.s))[1]}">${gLabel((C.b - C.s)/Math.max(1, C.b + C.n + C.s))[0]}</td><td class="neg">Venda ${C.s}</td><td class="warnc">Neutro ${C.n}</td><td class="pos">Compra ${C.b}</td></tr>`;
@@ -2679,7 +2682,7 @@ function drawVol2() {
     $('vlGauge').innerHTML = `<div class="gWrap"><div class="gCol">${gaugeSVG(g.score)}<div class="gTxt ${L[1]}">${L[0]}</div><div class="gCnt"><span class="neg">Venda ${g.C.s}</span><span class="warnc">Neutro ${g.C.n}</span><span class="pos">Compra ${g.C.b}</span></div>` +
       `<table class="vlT"><tbody>${row('Médias móveis', g.cm)}${row('Osciladores', g.co)}</tbody></table>` +
       `<details><summary class="dim">Ver cada indicador</summary><table class="vlT">${g.S.ma.concat(g.S.osc).map(x => `<tr><td>${x.n}</td><td>${Math.abs(x.v) >= 1e4 || x.n.startsWith('EMA') || x.n.startsWith('SMA') ? px(x.v) : br(x.v.toFixed(2))}</td><td class="${x.s > 0 ? 'pos' : x.s < 0 ? 'neg' : 'warnc'}">${x.s > 0 ? 'Compra' : x.s < 0 ? 'Venda' : 'Neutro'}</td></tr>`).join('')}</table></details>` +
-      `<div class="dim">Gráfico ${esc(g.ex)} ${g.m === 'perp' ? 'perpétuo' : 'spot'}.</div></div><div class="gCol">${pv}</div></div>`; }
+      `<div class="dim">Calculado com ${g.n || ''} candles de ${esc(V2.gtf)} da ${esc(g.ex)} ${g.m === 'perp' ? 'perpétuo' : 'spot'}${g.lt ? ', último aberto em ' + new Date(g.lt*1000).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : ''}.</div>` + `<table class="vlT gAll"><thead><tr><th>Tempo</th><th>Resultado</th><th>Venda</th><th>Neutro</th><th>Compra</th></tr></thead><tbody>${['5m','15m','1h','4h','1d','1w'].map(t => { const x = V2.g[t]; if (!x || x.err) return `<tr><td>${t}</td><td colspan="4" class="dim">${x ? 'sem gráfico' : 'calculando…'}</td></tr>`; const Lx = gLabel(x.score); return `<tr class="${t === V2.gtf ? 'cur' : ''}"><td>${t}</td><td class="${Lx[1]}">${Lx[0]}</td><td class="neg">${x.C.s}</td><td class="warnc">${x.C.n}</td><td class="pos">${x.C.b}</td></tr>`; }).join('')}</tbody></table></div><div class="gCol">${pv}</div></div>`; }
   const bk = V2.book, bookRow = (n, x) => { if (!x) return `<tr><td>${n}</td><td colspan="4" class="dim">Nenhuma das 6 corretoras mostrou o livro deste mercado para ${esc(st.sym)} agora.</td></tr>`;
     const cell = (b, a) => { const t = b + a || 1; return `<td><span class="bkBar"><i class="pos" style="width:${(b/t*100).toFixed(1)}%"></i><i class="neg" style="width:${(a/t*100).toFixed(1)}%"></i></span><span class="pos">${usd(b)}</span> x <span class="neg">${usd(a)}</span> <b class="${cls(b - a)}">${(b - a >= 0 ? '+' : '-') + usd(Math.abs(b - a))}</b></td>`; };
     return `<tr><td>${n}<div class="dim">${esc(x.ex)}</div></td>${cell(x.b2, x.a2)}${cell(x.b10, x.a10)}</tr>`; };
@@ -2738,7 +2741,7 @@ $('status').textContent = 'Carregando…';
 try { initCharts(); } catch (e) { $('chart').textContent = 'O gráfico não abriu neste navegador: ' + e.message; chart = null; }
 render(); loadAll();
 if (st.tab === 'social' || st.tab === 'resumo') loadSocial();
-if (st.tab === 'social') loadRank();
+if (st.tab === 'mercado') loadRank();
 if (st.tab === 'resumo' || st.tab === 'aval' || st.tab === 'social') setTimeout(() => loadEval(), st.tab === 'aval' ? 0 : 2500);
 if (st.tab === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
 favBtn();
@@ -2747,5 +2750,5 @@ if (st.tab === 'mercado') loadMarket();
 if (st.tab === 'volume') loadVolume();
 setInterval(() => { document.querySelectorAll('td[data-next]').forEach(td => { td.textContent = countdown(num(td.dataset.next)); }); }, 1000);
 setInterval(() => { if (!document.hidden) { loadCandles(true); loadRows(); } }, 30000);
-setInterval(() => { if (!document.hidden) { loadExtras(); if (st.tab === 'mercado') loadMarket(true); if (st.tab === 'funding') loadRadar(); if (st.tab === 'social') loadRank(); } }, 60000);
+setInterval(() => { if (!document.hidden) { loadExtras(); if (st.tab === 'mercado') loadMarket(true); if (st.tab === 'funding') loadRadar(); if (st.tab === 'mercado') loadRank(); } }, 60000);
 }

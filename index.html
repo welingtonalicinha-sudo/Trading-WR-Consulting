@@ -6,7 +6,7 @@
 <title>Painel de trading</title>
 <meta name="theme-color" content="#0d1117">
 <meta http-equiv="Cache-Control" content="no-cache">
-<link rel="stylesheet" href="style.css?v=20261231n">
+<link rel="stylesheet" href="style.css?v=20261231o">
 </head>
 <body>
 <header>
@@ -85,6 +85,11 @@
     <section data-pane="mercado">
       <h2>Sentimento do mercado</h2>
       <div id="mkBox"></div>
+      <h2>Ranking do mercado</h2>
+      <div class="bar"><div class="seg" id="rkPer"></div><button id="rkGo">Atualizar</button></div>
+      <div class="status" id="rkStatus"></div>
+      <div class="rk" id="rk"></div>
+      <div class="note">Toque num token para abrir o painel dele. Fontes: CoinGecko (buscas, variação, volume e posição no ranking de market cap, entre parênteses) e Binance perpétuo (volume diário). Menções no X não entram: sem chave paga, o mais perto de "mais comentados" que dá para medir são as buscas do CoinGecko.</div>
     </section>
     <section data-pane="aval">
       <h2>Avaliação de <span id="evSym"></span></h2>
@@ -129,13 +134,7 @@
       </div></div>
     </section>
     <section data-pane="social">
-      <div class="dGrid"><div id="social"></div><div>
-      <h2>Ranking do mercado</h2>
-      <div class="bar"><div class="seg" id="rkPer"></div><button id="rkGo">Atualizar</button></div>
-      <div class="status" id="rkStatus"></div>
-      <div class="rk" id="rk"></div>
-      <div class="note">Toque num token para abrir o painel dele. Fontes: CoinGecko (buscas, variação, volume e posição no ranking de market cap, entre parênteses) e Binance perpétuo (volume diário). Menções no X não entram: sem chave paga, o mais perto de "mais comentados" que dá para medir são as buscas do CoinGecko.</div>
-      </div></div>
+      <div id="social"></div>
     </section>
     <section data-pane="notas">
       <h2>Minhas anotações de <span id="notesSym"></span></h2>
@@ -147,6 +146,6 @@
 </div>
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
 <div id="toast" hidden></div>
-<script src="app.js?v=20261231n"></script>
+<script src="app.js?v=20261231o"></script>
 </body>
 </html>
