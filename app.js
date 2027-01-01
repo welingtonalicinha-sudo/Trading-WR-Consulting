@@ -4,7 +4,7 @@ window.onerror = function (m, s, l) {
   if (e) e.innerHTML = '<span class="err">Erro na página: ' + String(m).replace(/[<>&]/g, '') + ' (linha ' + l + '). Me mande um print desta mensagem.</span>';
 };
 {
-const TABS = ['resumo','aval','mercado','volume','favs','spot','perp','funding','social','result','notas'];
+const TABS = ['resumo','aval','mercado','volume','favs','spot','perp','funding','social','notas'];
 const TFS = ['5m','15m','1h','2h','4h','1d','1w','1M'];
 const EMAS = [{p:9,c:'#f0b90b'},{p:21,c:'#58a6ff'},{p:50,c:'#d2a8ff'},{p:200,c:'#ff7b72'}];
 const EXS = ['Binance','OKX','Bybit','Bitget','Gate','MEXC'];
@@ -758,7 +758,6 @@ function setTab(t, fromHash) {
   if ((t === 'aval' || t === 'resumo' || t === 'social') && (!D.eval || D.eval.sym !== st.sym)) setTimeout(() => { if (!D.eval || D.eval.sym !== st.sym) loadEval(); }, t === 'aval' ? 0 : 2500);
   if (t === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
   if (t === 'notas') drawSync();
-  if (t === 'result') drawResults();
   if (t === 'mercado') loadMarket();
   if (t === 'volume') loadVolume(); else if (typeof VL !== 'undefined' && VL.ws.length) { VL.ws.forEach(w => { try { w.close(); } catch (e) {} }); VL.ws = []; }
   try { sideCheck(); } catch (e) {}
@@ -876,106 +875,6 @@ rkControls();
 $('rkGo').addEventListener('click', () => { loadRank(true); loadAmp(true); });
 $('rk').addEventListener('click', e => { const b = e.target.closest('button[data-sym]'); if (!b) return; setTab('resumo'); setSym(b.dataset.sym); scrollTo({top:0, behavior:'smooth'}); });
 
-
-/* ---------- Resultados dos trades (dados só no navegador) ---------- */
-let RES = {v:1, src:[], o:[]}; try { const r = JSON.parse(localStorage.getItem('results') || 'null'); if (r && Array.isArray(r.o)) RES = r; } catch (e) {}
-let resYear = localStorage.getItem('res-year') || '';
-const saveRES = () => { try { localStorage.setItem('results', JSON.stringify(RES)); return true; } catch (e) { return false; } };
-const resKey = x => [String(x[0]).slice(0, 16), x[1], x[2], x[3], x[5], x[6]].join('|');
-async function resDecode(txt) {
-  txt = String(txt || '').trim();
-  if (txt.startsWith('{')) return JSON.parse(txt);
-  const m = txt.match(/RESULTADOS1:([A-Za-z0-9+/=\s]+)/); if (!m) throw new Error('Esse texto não parece um código de resultados.');
-  const bin = Uint8Array.from(atob(m[1].replace(/\s+/g, '')), c => c.charCodeAt(0));
-  const ds = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return JSON.parse(await new Response(ds).text());
-}
-function resMerge(d) {
-  if (!d || !Array.isArray(d.o)) throw new Error('Código sem ordens.');
-  const have = new Set(RES.o.map(resKey)); let add = 0;
-  d.o.forEach(x => { if (!Array.isArray(x) || x.length < 11 || !x[0] || !x[1]) return; const k = resKey(x); if (have.has(k)) return; have.add(k); RES.o.push(x); add++; });
-  RES.o.sort((a, z) => String(a[0]).localeCompare(String(z[0])));
-  (d.src || []).forEach(s => { if (s && !RES.src.some(y => y.nome === s.nome && y.de === s.de && y.ate === s.ate)) RES.src.push(s); });
-  return add;
-}
-async function resImport(txt) {
-  const msg = $('resMsg');
-  try { const d = await resDecode(txt); const n = resMerge(d); if (!saveRES()) throw new Error('O navegador não deixou salvar.'); msg.innerHTML = `<span class="pos">${n} ordens novas importadas (${d.o.length - n} já estavam aqui).</span>`; $('resIn').value = ''; drawResults(); }
-  catch (e) { msg.innerHTML = `<span class="err">${esc(e.message || 'Não consegui ler esse código.')}</span>`; }
-}
-function resTrades(list) { // junta as ordens em operações: abre com compra (long) ou venda (short) e fecha quando a quantidade zera
-  const open = {}, T = [];
-  for (const x of list) {
-    const [t, s, side, ps, lev, qty, amt, px, pnl, fee, type, ex] = x, k = (ex || 'MEXC') + '|' + s + '|' + ps; let p = open[k];
-    if (!p) p = open[k] = {s, ex:ex || 'MEXC', side:ps === 'L' ? 'long' : 'short', lev, q:0, mx:0, pnl:0, fee:0, vol:0, n:0, t0:t, orphan:side !== 'b'};
-    if (side === 'b') { p.q += qty; p.mx = Math.max(p.mx, p.q); } else { p.q -= qty; p.pnl += pnl || 0; }
-    p.fee += fee || 0; p.vol += amt || 0; p.n++; p.t1 = t;
-    if (side === 's' && p.q <= Math.max(1e-9, p.mx*0.005)) { p.net = p.pnl - p.fee; T.push(p); delete open[k]; }
-  }
-  return {T, open:Object.values(open)};
-}
-function resChartSVG(M) {
-  const W = 760, H = 250, L = 56, R = 46, top = 16, bot = 34, n = M.length || 1, bw = (W - L - R)/n;
-  let cum = 0; const cv = M.map(m => (cum += m.net));
-  const vmax = Math.max(1, ...M.map(m => Math.abs(m.net))), cmax = Math.max(1, ...cv.map(Math.abs));
-  const y0 = top + (H - top - bot)/2, sy = (H - top - bot)/2/vmax, sc = (H - top - bot)/2/cmax;
-  const bars = M.map((m, i) => { const h = Math.abs(m.net)*sy, x = L + i*bw + bw*0.18, y = m.net >= 0 ? y0 - h : y0;
-    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw*0.64).toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" fill="${m.net >= 0 ? '#26a69a' : '#ef5350'}"><title>${m.lbl}: ${(m.net < 0 ? '-' : '') + usd(Math.abs(m.net))}</title></rect>` +
-      `<text x="${(L + i*bw + bw/2).toFixed(1)}" y="${H - 18}" text-anchor="middle">${m.short}</text>` +
-      `<text class="lb" x="${(L + i*bw + bw/2).toFixed(1)}" y="${(m.net >= 0 ? y - 4 : y + h + 12).toFixed(1)}" text-anchor="middle">${Math.abs(m.net) >= 1000 ? br((m.net/1000).toFixed(1)) + ' mil' : Math.round(m.net)}</text>`; }).join('');
-  const pts = cv.map((c, i) => `${(L + i*bw + bw/2).toFixed(1)},${(y0 - c*sc).toFixed(1)}`).join(' ');
-  return `<svg class="resChart" viewBox="0 0 ${W} ${H}"><line x1="${L}" x2="${W - R}" y1="${y0}" y2="${y0}" stroke="#3a4250"/>` + bars +
-    `<polyline points="${pts}" fill="none" stroke="#f0b90b" stroke-width="2"/>${cv.map((c, i) => `<circle cx="${(L + i*bw + bw/2).toFixed(1)}" cy="${(y0 - c*sc).toFixed(1)}" r="3" fill="#f0b90b"><title>Acumulado até ${M[i].lbl}: ${(c < 0 ? '-' : '') + usd(Math.abs(c))}</title></circle>`).join('')}` +
-    `<text x="4" y="${top + 4}">mês</text><text x="${W - 4}" y="${top + 4}" text-anchor="end" style="fill:#f0b90b">acumulado ${(cum < 0 ? '-' : '') + usd(Math.abs(cum))}</text></svg>`;
-}
-function drawResults() {
-  const box = $('resBox'); if (!box) return;
-  const years = [...new Set(RES.o.map(x => String(x[0]).slice(0, 4)))].sort();
-  if (resYear && !years.includes(resYear)) resYear = '';
-  if (!resYear && years.length) resYear = years[years.length - 1];
-  $('resYear').innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('') + (years.length > 1 ? '<option value="all">Tudo</option>' : '');
-  $('resYear').value = resYear || ''; $('resYear').hidden = !years.length;
-  if (!RES.o.length) { $('resImp').hidden = false; box.innerHTML = '<div class="dim">Ainda não há resultados neste navegador. Importe o arquivo ou o código que eu mandar no chat.</div>'; return; }
-  const {T: all, open} = resTrades(RES.o), T = all.filter(t => resYear === 'all' || String(t.t1).startsWith(resYear));
-  const ords = RES.o.filter(x => resYear === 'all' || String(x[0]).startsWith(resYear));
-  const sum = (L, f) => L.reduce((a, x) => a + f(x), 0), W = T.filter(t => t.net > 0), Lo = T.filter(t => t.net <= 0);
-  const net = sum(T, t => t.net), gross = sum(T, t => t.pnl), fee = sum(ords, x => x[9] || 0), vol = sum(ords, x => x[6] || 0), gp = sum(W, t => t.net), gl = sum(Lo, t => t.net);
-  const best = T.reduce((a, t) => !a || t.net > a.net ? t : a, null), worst = T.reduce((a, t) => !a || t.net < a.net ? t : a, null);
-  const MN = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
-  const mk = [...new Set(T.map(t => String(t.t1).slice(0, 7)))].sort();
-  const M = mk.map(k => { const L = T.filter(t => String(t.t1).startsWith(k)), O = ords.filter(x => String(x[0]).startsWith(k)), w = L.filter(t => t.net > 0);
-    return {k, lbl:MN[+k.slice(5, 7) - 1] + '/' + k.slice(0, 4), short:MN[+k.slice(5, 7) - 1] + (resYear === 'all' ? '/' + k.slice(2, 4) : ''), n:L.length, w:w.length, gp:sum(w, t => t.net), gl:sum(L.filter(t => t.net <= 0), t => t.net), vol:sum(O, x => x[6] || 0), pnl:sum(L, t => t.pnl), fee:sum(O, x => x[9] || 0), net:sum(L, t => t.net)}; });
-  const byTok = {}; T.forEach(t => { const b = byTok[t.s] = byTok[t.s] || {s:t.s, n:0, w:0, net:0, vol:0}; b.n++; b.w += t.net > 0; b.net += t.net; b.vol += t.vol; });
-  const toks = Object.values(byTok).sort((a, z) => z.net - a.net);
-  const side = k => { const L = T.filter(t => t.side === k); return {n:L.length, w:L.filter(t => t.net > 0).length, net:sum(L, t => t.net)}; }, SL = side('long'), SS = side('short');
-  const m = v => `<b class="${cls(v)}">${(v < 0 ? '-' : '') + usd(Math.abs(v))}</b>`, pc = (a, b) => b ? br((a/b*100).toFixed(0)) + '%' : '—';
-  const dd = t => new Date(String(t).replace(' ', 'T')).toLocaleDateString('pt-BR');
-  const posM = M.filter(x => x.net > 0).length;
-  const src = RES.src.map(s => `${esc(s.nome)} de ${dd(s.de)} a ${dd(s.ate)}`).join('; ');
-  const first = ords[0] && String(ords[0][0]).slice(0, 10), gapStart = resYear !== 'all' && first && first > resYear + '-01-01' ? ` O primeiro extrato começa em ${dd(first)}, então o que foi feito antes disso no ano não entra.` : '';
-  const tokRow = b => `<tr><td><button class="link" data-sym="${esc(b.s)}">${esc(b.s)}</button></td><td>${b.n}</td><td>${pc(b.w, b.n)}</td><td>${usd(b.vol)}</td><td>${m(b.net)}</td></tr>`;
-  box.innerHTML = `<div class="kpis">${kpi('Resultado depois das taxas', (net < 0 ? '-' : '') + usd(Math.abs(net)), `${T.length} operações fechadas`, cls(net))}` +
-    kpi('Lucro das que ganharam', usd(gp), `${W.length} operações · média ${usd(W.length ? gp/W.length : 0)}`, 'pos') +
-    kpi('Prejuízo das que perderam', '-' + usd(Math.abs(gl)), `${Lo.length} operações · média -${usd(Lo.length ? Math.abs(gl)/Lo.length : 0)}`, 'neg') +
-    kpi('Taxa de acerto', pc(W.length, T.length), `fator de lucro ${gl ? br((gp/Math.abs(gl)).toFixed(2)) : '—'}`) +
-    kpi('Volume operado', usd(vol), `${ords.length} ordens executadas`) +
-    kpi('Taxas de negociação', '-' + usd(fee), `PNL de fechamento ${(gross < 0 ? '-' : '') + usd(Math.abs(gross))}`) +
-    kpi('Meses no positivo', `${posM} de ${M.length}`, M.length ? `melhor ${M.reduce((a, x) => x.net > a.net ? x : a).lbl}` : '') + '</div>' +
-    `<div class="socGrid">` +
-    sCard('Fechamento mensal <span class="dim">(barras: resultado do mês; linha: acumulado)</span>', resChartSVG(M), 'wide') +
-    sCard('Long x short', `<table class="vlT"><thead><tr><th></th><th>Operações</th><th>Acerto</th><th>Resultado</th></tr></thead><tbody><tr><td>Long</td><td>${SL.n}</td><td>${pc(SL.w, SL.n)}</td><td>${m(SL.net)}</td></tr><tr><td>Short</td><td>${SS.n}</td><td>${pc(SS.w, SS.n)}</td><td>${m(SS.net)}</td></tr></tbody></table>` +
-      (best ? `<div class="kpis">${kpi('Melhor operação', usd(best.net), `${esc(best.s)} ${best.side} · ${dd(best.t1)}`, 'pos')}${kpi('Pior operação', '-' + usd(Math.abs(worst.net)), `${esc(worst.s)} ${worst.side} · ${dd(worst.t1)}`, 'neg')}</div>` : '')) +
-    sCard('Mês a mês', `<div class="scroll"><table class="vlT"><thead><tr><th>Mês</th><th>Operações</th><th>Acerto</th><th>Ganhos</th><th>Perdas</th><th>Volume</th><th>Taxas</th><th>Resultado</th></tr></thead><tbody>${M.map(x => `<tr><td>${x.lbl}</td><td>${x.n}</td><td>${pc(x.w, x.n)}</td><td class="pos">${usd(x.gp)}</td><td class="neg">-${usd(Math.abs(x.gl))}</td><td>${usd(x.vol)}</td><td>-${usd(x.fee)}</td><td>${m(x.net)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td><b>${T.length}</b></td><td>${pc(W.length, T.length)}</td><td class="pos">${usd(gp)}</td><td class="neg">-${usd(Math.abs(gl))}</td><td>${usd(vol)}</td><td>-${usd(fee)}</td><td>${m(net)}</td></tr></tbody></table></div>`, 'wide') +
-    sCard('Tokens que mais deram lucro', `<table class="vlT"><thead><tr><th>Token</th><th>Operações</th><th>Acerto</th><th>Volume</th><th>Resultado</th></tr></thead><tbody>${toks.filter(b => b.net > 0).slice(0, 10).map(tokRow).join('') || '<tr><td colspan="5" class="dim">Nenhum.</td></tr>'}</tbody></table>`) +
-    sCard('Tokens que mais deram prejuízo', `<table class="vlT"><thead><tr><th>Token</th><th>Operações</th><th>Acerto</th><th>Volume</th><th>Resultado</th></tr></thead><tbody>${toks.filter(b => b.net <= 0).reverse().slice(0, 10).map(tokRow).join('') || '<tr><td colspan="5" class="dim">Nenhum.</td></tr>'}</tbody></table>`) +
-    `</div><div class="note">Uma operação vai da primeira ordem de abertura até a quantidade zerar, juntando as entradas e saídas parciais. Resultado = PNL de fechamento da MEXC menos as taxas de negociação. Extratos importados: ${src || '—'}.${gapStart}${open.length ? ` Posições ainda abertas no fim do extrato: ${open.map(o => esc(o.s) + ' ' + o.side).join(', ')}.` : ''}</div>`;
-}
-$('resImpBtn').addEventListener('click', () => { $('resImp').hidden = !$('resImp').hidden; });
-$('resPaste').addEventListener('click', () => resImport($('resIn').value));
-$('resFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (!f) return; f.text().then(resImport); e.target.value = ''; });
-$('resYear').addEventListener('change', e => { resYear = e.target.value; try { localStorage.setItem('res-year', resYear); } catch (x) {} drawResults(); });
-$('resWipe').addEventListener('click', e => { const b = e.target; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Toque de novo para apagar tudo'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Apagar resultados deste navegador'; }, 5000); return; } RES = {v:1, src:[], o:[]}; saveRES(); b.dataset.sure = ''; b.textContent = 'Apagar resultados deste navegador'; $('resMsg').textContent = 'Resultados apagados deste navegador.'; drawResults(); });
-$('resBox').addEventListener('click', e => { const b = e.target.closest('button[data-sym]'); if (!b) return; setTab('resumo'); setSym(b.dataset.sym); scrollTo({top:0, behavior:'smooth'}); });
 
 /* ---------- ranking de amplitude (máxima x mínima) ---------- */
 const AMP_URL = 'https://raw.githubusercontent.com/welingtonalicinha-sudo/Trading-WR-Consulting/data/amp.json';
@@ -1906,7 +1805,7 @@ function exportData() {
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('notas-')) { const v = localStorage.getItem(k); if (v) notes[k.slice(6)] = v; } } } catch (e) {}
   const cfg = {}; CFG_KEYS.forEach(k => { if (st[k] !== undefined) cfg[k] = st[k]; });
   let radar = null; try { radar = JSON.parse(localStorage.getItem('radar-cfg') || 'null'); } catch (e) {}
-  return {app:'painel-trading', v:1, at:new Date().toISOString(), pos:POS, favs:FAVS, cfg, notes, radar, aval:AV, alerts:ALR, results:RES};
+  return {app:'painel-trading', v:1, at:new Date().toISOString(), pos:POS, favs:FAVS, cfg, notes, radar, aval:AV, alerts:ALR};
 }
 const toCode = o => 'PAINEL1:' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
 function fromCode(txt) {
@@ -1957,7 +1856,6 @@ function syncApply(replace) {
       localStorage.setItem('aval', JSON.stringify(av)); }
     { const al = replace ? [] : (JSON.parse(localStorage.getItem('alerts') || '[]') || []); (o.alerts || []).forEach(a => { if (a && a.id && a.sym && a.thr > 0 && (a.dir === 'up' || a.dir === 'dn') && !al.some(x => x.id === a.id)) al.push(a); });
       localStorage.setItem('alerts', JSON.stringify(al)); }
-    if (o.results && Array.isArray(o.results.o)) { if (replace) RES = {v:1, src:[], o:[]}; resMerge(o.results); saveRES(); }
   } catch (e) { $('sxPrev').innerHTML = '<div class="err">Não consegui salvar os dados neste navegador.</div>'; return; }
   $('sxPrev').innerHTML = '<div class="pos">Importado. Recarregando o painel…</div>';
   setTimeout(() => location.reload(), 700);
@@ -2955,7 +2853,6 @@ favBtn();
 if (st.tab === 'funding') loadRadar();
 if (st.tab === 'mercado') loadMarket();
 if (st.tab === 'volume') loadVolume();
-if (st.tab === 'result') drawResults();
 setInterval(() => { document.querySelectorAll('td[data-next]').forEach(td => { td.textContent = countdown(num(td.dataset.next)); }); }, 1000);
 setInterval(() => { if (!document.hidden) { loadCandles(true); loadRows(); } }, 30000);
 setInterval(() => { if (!document.hidden) { loadExtras(); if (st.tab === 'mercado') loadMarket(true); if (st.tab === 'funding') loadRadar(); if (st.tab === 'mercado') { loadRank(); loadAmp(); } } }, 60000);
