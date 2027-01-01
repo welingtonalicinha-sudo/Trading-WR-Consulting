@@ -397,3 +397,11 @@ body.zoomOn{overflow:hidden}
 @media(min-width:2400px){.socGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .gAll td.cur{font-weight:600}
 .gAll tr.cur td{background:rgba(240,185,11,.08)}
+
+.ampBox{margin-top:14px}
+.ampCtl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:4px 0 6px}
+.ampCtl label{display:flex;gap:6px;align-items:center;font-size:13px}
+.ampCtl input{width:120px}
+#ampT td:nth-child(2){text-align:left}
+#ampT td button{background:none;border:0;padding:0;min-height:0;color:var(--ink);font-weight:600;cursor:pointer}
+#ampT td button:hover{color:var(--blue)}

@@ -6,7 +6,7 @@
 <title>Painel de trading</title>
 <meta name="theme-color" content="#0d1117">
 <meta http-equiv="Cache-Control" content="no-cache">
-<link rel="stylesheet" href="style.css?v=20261231o">
+<link rel="stylesheet" href="style.css?v=20270101a">
 </head>
 <body>
 <header>
@@ -90,6 +90,18 @@
       <div class="status" id="rkStatus"></div>
       <div class="rk" id="rk"></div>
       <div class="note">Toque num token para abrir o painel dele. Fontes: CoinGecko (buscas, variação, volume e posição no ranking de market cap, entre parênteses) e Binance perpétuo (volume diário). Menções no X não entram: sem chave paga, o mais perto de "mais comentados" que dá para medir são as buscas do CoinGecko.</div>
+      <div class="zoomable ampBox"><h2>Maior amplitude de negociação <span class="dim" id="ampPer"></span></h2>
+      <div class="ampCtl">
+        <label>Medir <select id="ampHow"><option value="d">média por dia (máxima ÷ mínima de cada dia)</option><option value="r">faixa do período (máxima ÷ mínima do período todo)</option></select></label>
+        <label>Market cap mínimo US$ <input id="ampMc" type="text" inputmode="numeric" autocomplete="off"></label>
+        <span class="seg" id="ampMcP"><button data-mc="0">qualquer</button><button data-mc="1000000">1 mi</button><button data-mc="10000000">10 mi</button><button data-mc="100000000">100 mi</button></span>
+        <label>Corretora <select id="ampEx"><option value="all">todas</option><option>Binance</option><option>Bybit</option><option>OKX</option><option>Bitget</option><option>Gate</option><option>MEXC</option><option value="dex">DEX</option></select></label>
+        <label>Mercado <select id="ampMk"><option value="all">spot e perpétuo</option><option value="spot">só spot</option><option value="perp">só perpétuo</option></select></label>
+        <label>Volume mínimo <select id="ampV"><option value="100000">US$ 100 mil</option><option value="1000000">US$ 1 mi</option><option value="10000000">US$ 10 mi</option></select></label>
+      </div>
+      <div class="status" id="ampStatus"></div>
+      <div class="scroll"><table id="ampT" class="vlT"></table></div>
+      <div class="note">O período segue os botões 24h, 7 dias e 30 dias do ranking acima. Em "todas", cada token aparece uma vez, pela corretora com mais volume dele. O market cap vem do CoinMarketCap (e do CoinGecko quando falta); token sem market cap conhecido fica de fora quando há mínimo. 24h é ao vivo; 7 e 30 dias usam candles diários buscados pelo robô do repositório a cada 3 horas.</div></div>
     </section>
     <section data-pane="aval">
       <h2>Avaliação de <span id="evSym"></span></h2>
@@ -146,6 +158,6 @@
 </div>
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
 <div id="toast" hidden></div>
-<script src="app.js?v=20261231o"></script>
+<script src="app.js?v=20270101a"></script>
 </body>
 </html>

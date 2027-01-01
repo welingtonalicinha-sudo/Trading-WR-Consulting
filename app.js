@@ -754,7 +754,7 @@ function setTab(t, fromHash) {
   const before = mkt(); st.tab = t; save(); controls();
   if (mkt() !== before) loadCandles();
   if ((t === 'social' || t === 'resumo') && (!D.social || D.social.sym !== st.sym)) loadSocial();
-  if (t === 'mercado') loadRank();
+  if (t === 'mercado') { loadRank(); loadAmp(); }
   if ((t === 'aval' || t === 'resumo' || t === 'social') && (!D.eval || D.eval.sym !== st.sym)) setTimeout(() => { if (!D.eval || D.eval.sym !== st.sym) loadEval(); }, t === 'aval' ? 0 : 2500);
   if (t === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
   if (t === 'notas') drawSync();
@@ -870,10 +870,115 @@ function drawRank() {
       : `<li class="dim">${RK.volErr || 'Buscando os volumes diários na Binance…'}</li>`);
   $('rk').innerHTML = html;
 }
-$('rkPer').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; RK.per = b.dataset.per; try { localStorage.setItem('rk-per', RK.per); } catch (x) {} drawRank(); });
+$('rkPer').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; RK.per = b.dataset.per; try { localStorage.setItem('rk-per', RK.per); } catch (x) {} drawRank(); drawAmp(); });
 rkControls();
-$('rkGo').addEventListener('click', () => loadRank(true));
+$('rkGo').addEventListener('click', () => { loadRank(true); loadAmp(true); });
 $('rk').addEventListener('click', e => { const b = e.target.closest('button[data-sym]'); if (!b) return; setTab('resumo'); setSym(b.dataset.sym); scrollTo({top:0, behavior:'smooth'}); });
+
+
+/* ---------- ranking de amplitude (máxima x mínima) ---------- */
+const AMP_URL = 'https://raw.githubusercontent.com/welingtonalicinha-sudo/Trading-WR-Consulting/data/amp.json';
+const AMP = {cfg:{how:'d', mc:1e6, ex:'all', mk:'all', v:1e5}, live:null, liveAt:0, robot:null, robotAt:0, kl:{}, klAt:0, busy:false, err:''};
+try { Object.assign(AMP.cfg, JSON.parse(localStorage.getItem('amp-cfg') || '{}')); } catch (e) {}
+const ampSave = () => { try { localStorage.setItem('amp-cfg', JSON.stringify(AMP.cfg)); } catch (e) {} };
+const ampBase = s => String(s).toUpperCase().replace(/^(1000000|100000|10000|1000)(?=[A-Z])/, '');
+const AMP_SKIP = /(\d+[LS]|UP|DOWN|BULL|BEAR)$/;
+async function ampLive() { // 24h ao vivo, uma chamada por mercado
+  const L = {}, put = (ex, m, s, h, l, v) => { if (!(h > 0 && l > 0) || !s || AMP_SKIP.test(s)) return; ((L[ex] = L[ex] || {})[m] = L[ex][m] || {})[s] = {r1:h/l - 1, v}; };
+  const jobs = [
+    ['Binance','perp', async () => (await getJSON('https://fapi.binance.com/fapi/v1/ticker/24hr')).forEach(x => /USDT$/.test(x.symbol) && put('Binance','perp', x.symbol.replace(/USDT$/, ''), num(x.highPrice), num(x.lowPrice), num(x.quoteVolume)))],
+    ['Binance','spot', async () => (await getJSON('https://api.binance.com/api/v3/ticker/24hr')).forEach(x => /USDT$/.test(x.symbol) && num(x.count) > 0 && put('Binance','spot', x.symbol.replace(/USDT$/, ''), num(x.highPrice), num(x.lowPrice), num(x.quoteVolume)))],
+    ['Bybit','perp', async () => (await getJSON('https://api.bybit.com/v5/market/tickers?category=linear')).result.list.forEach(x => /USDT$/.test(x.symbol) && put('Bybit','perp', x.symbol.replace(/USDT$/, ''), num(x.highPrice24h), num(x.lowPrice24h), num(x.turnover24h)))],
+    ['Bybit','spot', async () => (await getJSON('https://api.bybit.com/v5/market/tickers?category=spot')).result.list.forEach(x => /USDT$/.test(x.symbol) && put('Bybit','spot', x.symbol.replace(/USDT$/, ''), num(x.highPrice24h), num(x.lowPrice24h), num(x.turnover24h)))],
+    ['OKX','perp', async () => (await getJSON('https://www.okx.com/api/v5/market/tickers?instType=SWAP')).data.forEach(x => /-USDT-SWAP$/.test(x.instId) && put('OKX','perp', x.instId.replace(/-USDT-SWAP$/, ''), num(x.high24h), num(x.low24h), num(x.volCcy24h)*num(x.last)))],
+    ['OKX','spot', async () => (await getJSON('https://www.okx.com/api/v5/market/tickers?instType=SPOT')).data.forEach(x => /-USDT$/.test(x.instId) && put('OKX','spot', x.instId.replace(/-USDT$/, ''), num(x.high24h), num(x.low24h), num(x.volCcy24h)))],
+    ['Bitget','perp', async () => (await getJSON('https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES')).data.forEach(x => /USDT$/.test(x.symbol) && put('Bitget','perp', x.symbol.replace(/USDT$/, ''), num(x.high24h), num(x.low24h), num(x.quoteVolume)))],
+    ['Bitget','spot', async () => (await getJSON('https://api.bitget.com/api/v2/spot/market/tickers')).data.forEach(x => /USDT$/.test(x.symbol) && put('Bitget','spot', x.symbol.replace(/USDT$/, ''), num(x.high24h), num(x.low24h), num(x.quoteVolume)))],
+    ['Gate','perp', async () => (await getJSON('https://api.gateio.ws/api/v4/futures/usdt/tickers')).forEach(x => /_USDT$/.test(x.contract) && put('Gate','perp', x.contract.replace(/_USDT$/, ''), num(x.high_24h), num(x.low_24h), num(x.volume_24h_quote)))],
+    ['Gate','spot', async () => (await getJSON('https://api.gateio.ws/api/v4/spot/tickers')).forEach(x => /_USDT$/.test(x.currency_pair) && put('Gate','spot', x.currency_pair.replace(/_USDT$/, ''), num(x.high_24h), num(x.low_24h), num(x.quote_volume)))],
+    ['MEXC','all', async () => { const r = await mexcRelay(); for (const m of ['spot','perp']) Object.entries(r[m] || {}).forEach(([s, x]) => put('MEXC', m, s, x.h, x.l, x.v)); }],
+  ];
+  const fail = [];
+  await Promise.all(jobs.map(([e, m, f]) => f().catch(() => fail.push(e + (m === 'all' ? '' : ' ' + m)))));
+  return {L, fail};
+}
+async function ampKlines(rows) { // 7 e 30 dias da Binance e da Bybit quando o robô não tem (elas bloqueiam o servidor do GitHub)
+  const todo = rows.slice(0, 160), out = {};
+  for (let i = 0; i < todo.length; i += 10) await Promise.all(todo.slice(i, i + 10).map(async x => {
+    try {
+      const u = x.ex === 'Binance' ? (x.m === 'perp' ? `https://fapi.binance.com/fapi/v1/klines?symbol=${x.s}USDT&interval=1d&limit=31` : `https://api.binance.com/api/v3/klines?symbol=${x.s}USDT&interval=1d&limit=31`)
+        : `https://api.bybit.com/v5/market/kline?category=${x.m === 'perp' ? 'linear' : 'spot'}&symbol=${x.s}USDT&interval=D&limit=31`;
+      const j = await getJSON(u); const k = (x.ex === 'Binance' ? j : j.result.list).map(r => ({t:+r[0], h:num(r[2]), l:num(r[3])})).filter(r => r.h > 0 && r.l > 0).sort((a, z) => a.t - z.t);
+      const f = d => { const s = k.slice(-d); if (s.length < 3) return [null, null]; return [Math.max(...s.map(r => r.h))/Math.min(...s.map(r => r.l)) - 1, s.reduce((a, r) => a + r.h/r.l - 1, 0)/s.length]; };
+      const [r7, d7] = f(7), [r30, d30] = f(30); out[x.ex + '|' + x.m + '|' + x.s] = {r7, d7, r30, d30, days:k.length};
+    } catch (e) {}
+  }));
+  return out;
+}
+async function loadAmp(force) {
+  if (AMP.busy) return; AMP.busy = true; $('ampStatus').textContent = 'Buscando os preços de máxima e mínima nas corretoras…';
+  try {
+    const now = Date.now();
+    if (force || !AMP.robot || now - AMP.robotAt > 20*60e3) { try { AMP.robot = await getJSON(AMP_URL + '?t=' + Math.floor(now/600e3), 20000); AMP.robotAt = now; } catch (e) { if (!AMP.robot) AMP.robot = null; } }
+    if (force || !AMP.live || now - AMP.liveAt > 60e3) { AMP.live = await ampLive(); AMP.liveAt = now; }
+    try { if (!MCAP_OK) await ampMcaps(); } catch (e) {}
+    drawAmp();
+    const R = AMP.robot && AMP.robot.ex || {}, need = [];
+    for (const e of ['Binance','Bybit']) for (const m of ['perp','spot']) if (!(R[e] && R[e][m] && Object.keys(R[e][m]).length)) Object.entries((AMP.live.L[e] || {})[m] || {}).forEach(([s, x]) => { if (x.v >= 1e6) need.push({ex:e, m, s, v:x.v}); });
+    if (need.length && (force || now - AMP.klAt > 30*60e3)) { need.sort((a, z) => z.v - a.v); AMP.kl = await ampKlines(need); AMP.klAt = Date.now(); drawAmp(); }
+  } catch (e) { AMP.err = 'Não consegui montar o ranking de amplitude agora.'; drawAmp(); }
+  finally { AMP.busy = false; }
+}
+let MCAP = {}, MCAP_OK = false;
+async function ampMcaps() {
+  const M = {};
+  try { const j = await cmcData(); Object.entries(j.coins || {}).forEach(([s, l]) => { const x = (l || [])[0]; if (x && x[7] > 0) M[s.toUpperCase()] = {mc:x[7], src:'CMC'}; }); } catch (e) {}
+  (RK.cg || []).forEach(c => { if (!M[c.s] && c.mcap > 0) M[c.s] = {mc:c.mcap, src:'CoinGecko'}; });
+  MCAP = M; MCAP_OK = Object.keys(M).length > 100;
+}
+function ampRows() {
+  const P = RK.per, C = AMP.cfg, R = AMP.robot && AMP.robot.ex || {}, L = AMP.live ? AMP.live.L : {}, rows = [];
+  const exs = ['Binance','Bybit','OKX','Bitget','Gate','MEXC'];
+  for (const e of exs) for (const m of ['spot','perp']) {
+    const live = (L[e] || {})[m] || {}, rob = (R[e] || {})[m] || {};
+    for (const s of new Set([...Object.keys(live), ...Object.keys(rob)])) {
+      if (AMP_SKIP.test(s)) continue;
+      const a = live[s], b = rob[s], k = AMP.kl[e + '|' + m + '|' + s], v = a ? a.v : b ? b[5] : null;
+      let val = null, alt = null;
+      if (P === '24h') val = a ? a.r1 : b ? b[0] : null;
+      else { const W = P === '7d' ? [1, 2, 'r7', 'd7'] : [3, 4, 'r30', 'd30'], r = b ? b[W[0]] : k ? k[W[2]] : null, d = b ? b[W[1]] : k ? k[W[3]] : null; val = C.how === 'r' ? r : d; alt = C.how === 'r' ? d : r; }
+      if (val == null || !(v >= C.v)) continue;
+      rows.push({s, base:ampBase(s), ex:e, m, v, val, alt, days:b ? b[6] : k ? k.days : null});
+    }
+  }
+  return rows;
+}
+function drawAmp() {
+  if (!$('ampT')) return;
+  const C = AMP.cfg, P = RK.per, lbl = PERS.find(x => x[0] === P)[1];
+  $('ampPer').textContent = '(' + lbl + (P === '24h' ? '' : C.how === 'r' ? ', faixa do período' : ', média por dia') + ')';
+  $('ampHow').value = C.how; $('ampEx').value = C.ex; $('ampMk').value = C.mk; $('ampV').value = String(C.v);
+  if (document.activeElement !== $('ampMc')) $('ampMc').value = C.mc ? C.mc.toLocaleString('pt-BR') : '';
+  document.querySelectorAll('#ampMcP button').forEach(b => b.classList.toggle('on', +b.dataset.mc === C.mc));
+  if (C.ex === 'dex') { $('ampT').innerHTML = ''; $('ampStatus').innerHTML = 'Ainda não tenho as DEX neste ranking: não há uma fonte pública e grátis que dê máxima e mínima de todos os tokens de DEX de uma vez. Por enquanto, escolha uma corretora ou "todas".'; return; }
+  if (!AMP.live) { $('ampT').innerHTML = ''; $('ampStatus').textContent = AMP.err || 'Buscando os preços de máxima e mínima nas corretoras…'; return; }
+  let rows = ampRows().filter(x => (C.ex === 'all' || x.ex === C.ex) && (C.mk === 'all' || x.m === C.mk));
+  let noMc = 0;
+  rows = rows.map(x => ({...x, mc:MCAP[x.base] ? MCAP[x.base].mc : null})).filter(x => { if (!C.mc) return true; if (x.mc == null) { noMc++; return false; } return x.mc >= C.mc; });
+  if (C.ex === 'all') { const best = new Map(); rows.forEach(x => { const y = best.get(x.base); if (!y || x.v > y.v) best.set(x.base, x); }); rows = [...best.values()]; }
+  rows.sort((a, z) => z.val - a.val);
+  const top = rows.slice(0, 25), R = AMP.robot;
+  const miss = P !== '24h' && (!R || !R.ex) ? ' O arquivo de 7 e 30 dias do robô ainda não existe; só aparecem Binance e Bybit, calculadas aqui.' : '';
+  $('ampStatus').innerHTML = `${rows.length} tokens passam nos filtros${noMc ? ` · ${noMc} ficaram de fora por não ter market cap conhecido` : ''}${AMP.live.fail.length ? ` · sem resposta agora: ${esc(AMP.live.fail.join(', '))}` : ''}${P !== '24h' && R && R.at ? ` · candles diários de ${new Date(R.at).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}` : ''}.${miss}`;
+  const pc = v => v == null ? '—' : br((v*100).toFixed(v >= 10 ? 0 : 1)) + '%';
+  $('ampT').innerHTML = `<thead><tr><th>#</th><th>Token</th><th>Amplitude</th>${P === '24h' ? '' : `<th>${C.how === 'r' ? 'Média por dia' : 'Faixa do período'}</th>`}<th>Market cap</th><th>Volume 24h</th><th>Onde</th></tr></thead><tbody>` +
+    (top.length ? top.map((x, i) => `<tr><td>${i + 1}</td><td><button data-sym="${esc(x.base)}">${esc(x.base)}</button></td><td><b>${pc(x.val)}</b></td>${P === '24h' ? '' : `<td>${pc(x.alt)}</td>`}<td>${x.mc ? usd(x.mc) : '—'}</td><td>${usd(x.v)}</td><td>${esc(x.ex)} ${x.m === 'perp' ? 'perpétuo' : 'spot'}${x.days != null && x.days < (P === '7d' ? 7 : 30) && P !== '24h' ? ` <span class="dim">(${x.days} dias de gráfico)</span>` : ''}</td></tr>`).join('')
+      : `<tr><td colspan="7" class="dim" style="text-align:left">Nenhum token passou nos filtros.</td></tr>`) + '</tbody>';
+}
+['ampHow','ampEx','ampMk','ampV'].forEach(id => $(id).addEventListener('change', e => { const k = {ampHow:'how', ampEx:'ex', ampMk:'mk', ampV:'v'}[id]; AMP.cfg[k] = k === 'v' ? +e.target.value : e.target.value; ampSave(); drawAmp(); }));
+$('ampMc').addEventListener('change', e => { const v = num(String(e.target.value).replace(/\./g, '').replace(',', '.')); AMP.cfg.mc = v > 0 ? v : 0; ampSave(); drawAmp(); });
+$('ampMcP').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; AMP.cfg.mc = +b.dataset.mc; ampSave(); drawAmp(); });
+$('ampT').addEventListener('click', e => { const b = e.target.closest('button[data-sym]'); if (!b) return; setTab('resumo'); setSym(b.dataset.sym); scrollTo({top:0, behavior:'smooth'}); });
 
 
 /* ---------- seletor de tokens (campo do topo) ---------- */
@@ -2741,7 +2846,7 @@ $('status').textContent = 'Carregando…';
 try { initCharts(); } catch (e) { $('chart').textContent = 'O gráfico não abriu neste navegador: ' + e.message; chart = null; }
 render(); loadAll();
 if (st.tab === 'social' || st.tab === 'resumo') loadSocial();
-if (st.tab === 'mercado') loadRank();
+if (st.tab === 'mercado') { loadRank(); setTimeout(() => loadAmp(), 500); }
 if (st.tab === 'resumo' || st.tab === 'aval' || st.tab === 'social') setTimeout(() => loadEval(), st.tab === 'aval' ? 0 : 2500);
 if (st.tab === 'favs') { drawFavs(); loadPicker(); loadFavSummary(); }
 favBtn();
@@ -2750,5 +2855,5 @@ if (st.tab === 'mercado') loadMarket();
 if (st.tab === 'volume') loadVolume();
 setInterval(() => { document.querySelectorAll('td[data-next]').forEach(td => { td.textContent = countdown(num(td.dataset.next)); }); }, 1000);
 setInterval(() => { if (!document.hidden) { loadCandles(true); loadRows(); } }, 30000);
-setInterval(() => { if (!document.hidden) { loadExtras(); if (st.tab === 'mercado') loadMarket(true); if (st.tab === 'funding') loadRadar(); if (st.tab === 'mercado') loadRank(); } }, 60000);
+setInterval(() => { if (!document.hidden) { loadExtras(); if (st.tab === 'mercado') loadMarket(true); if (st.tab === 'funding') loadRadar(); if (st.tab === 'mercado') { loadRank(); loadAmp(); } } }, 60000);
 }

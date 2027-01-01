@@ -15,7 +15,7 @@ try {
   const all = await get('https://api.mexc.com/api/v3/ticker/24hr');
   for (const t of all) {
     if (!/USDT$/.test(t.symbol)) continue;
-    out.spot[t.symbol.replace(/USDT$/, '')] = { p: n(t.lastPrice), o: n(t.openPrice), v: n(t.quoteVolume), b: n(t.bidPrice), a: n(t.askPrice) };
+    out.spot[t.symbol.replace(/USDT$/, '')] = { p: n(t.lastPrice), o: n(t.openPrice), v: n(t.quoteVolume), b: n(t.bidPrice), a: n(t.askPrice), h: n(t.highPrice), l: n(t.lowPrice) };
   }
 } catch (e) { out.errors.push('spot: ' + e.message); }
 
@@ -28,7 +28,7 @@ try {
     if (!/_USDT$/.test(t.symbol)) continue;
     const mark = n(t.fairPrice) ?? n(t.lastPrice), s = size.get(t.symbol) ?? 1;
     out.perp[t.symbol.replace(/_USDT$/, '')] = { p: n(t.lastPrice), chg: n(t.riseFallRate), v: n(t.amount24),
-      oi: n(t.holdVol) != null && mark ? n(t.holdVol) * s * mark : null, f: n(t.fundingRate), b: n(t.bid1), a: n(t.ask1), hrs: null, next: null };
+      oi: n(t.holdVol) != null && mark ? n(t.holdVol) * s * mark : null, f: n(t.fundingRate), b: n(t.bid1), a: n(t.ask1), h: n(t.high24Price), l: n(t.lower24Price), hrs: null, next: null };
   }
   // intervalo e próxima cobrança só para quem tem funding alto (radar)
   const hot = Object.entries(out.perp).filter(([, x]) => x.f != null && Math.abs(x.f) >= 0.003).slice(0, 60);
