@@ -6,7 +6,7 @@
 <title>Painel de trading</title>
 <meta name="theme-color" content="#0d1117">
 <meta http-equiv="Cache-Control" content="no-cache">
-<link rel="stylesheet" href="style.css?v=20270101a">
+<link rel="stylesheet" href="style.css?v=20270101b">
 </head>
 <body>
 <header>
@@ -34,6 +34,7 @@
     <button data-tab="perp">Perpétuo</button>
     <button data-tab="funding">Funding</button>
     <button data-tab="social">Social</button>
+    <button data-tab="result">Resultados</button>
     <button data-tab="notas">Notas</button>
   </nav>
   <main>
@@ -145,6 +146,17 @@
       <div class="note">Toque num token para abrir o painel dele. Funding negativo: vendidos pagam comprados. Positivo: comprados pagam vendidos. "Equiv. 8h" soma a taxa em 8 horas, para comparar contratos de 1h, 4h e 8h.</div>
       </div></div>
     </section>
+    <section data-pane="result">
+      <div class="row resTop"><h2 style="margin:0">Resultados dos meus trades</h2><select id="resYear"></select><button id="resImpBtn">Importar extrato</button></div>
+      <div id="resImp" class="resImp" hidden>
+        <div class="note" style="margin-top:0">Escolha o arquivo de resultados que eu mando no chat (termina em .txt) ou cole o código dele aqui. As ordens repetidas são ignoradas, então pode importar extratos que se sobrepõem.</div>
+        <div class="row"><input type="file" id="resFile" accept=".txt,text/plain"><button id="resPaste">Colar código</button><button id="resWipe" class="link">Apagar resultados deste navegador</button></div>
+        <textarea id="resIn" rows="3" placeholder="Código que começa com RESULTADOS1:"></textarea>
+        <div id="resMsg" class="status"></div>
+      </div>
+      <div id="resBox"></div>
+      <div class="note">Os resultados ficam só neste navegador (e no código da aba Notas, se você levar para outro aparelho). Nada disso vai para o site público nem para o GitHub. O extrato de ordens da MEXC não traz as taxas de funding, então elas não entram na conta.</div>
+    </section>
     <section data-pane="social">
       <div id="social"></div>
     </section>
@@ -158,6 +170,6 @@
 </div>
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
 <div id="toast" hidden></div>
-<script src="app.js?v=20270101a"></script>
+<script src="app.js?v=20270101b"></script>
 </body>
 </html>
