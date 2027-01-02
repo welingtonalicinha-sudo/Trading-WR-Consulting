@@ -407,3 +407,5 @@ body.zoomOn{overflow:hidden}
 #ampT td button:hover{color:var(--blue)}
 
 .bar[hidden]{display:none}
+
+.vlGrid{align-items:start}

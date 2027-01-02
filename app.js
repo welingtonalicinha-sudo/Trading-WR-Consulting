@@ -916,6 +916,7 @@ async function ampKlines(rows) { // 7 e 30 dias da Binance e da Bybit quando o r
   return out;
 }
 async function loadAmp(force) {
+  loadStocks();
   if (AMP.busy) return; AMP.busy = true; $('ampStatus').textContent = 'Buscando os preços de máxima e mínima nas corretoras…';
   try {
     const now = Date.now();
@@ -942,7 +943,7 @@ function ampRows() {
   for (const e of exs) for (const m of ['spot','perp']) {
     const live = (L[e] || {})[m] || {}, rob = (R[e] || {})[m] || {};
     for (const s of new Set([...Object.keys(live), ...Object.keys(rob)])) {
-      if (AMP_SKIP.test(s)) continue;
+      if (AMP_SKIP.test(s) || isStock(ampBase(s))) continue;
       const a = live[s], b = rob[s], k = AMP.kl[e + '|' + m + '|' + s], v = a ? a.v : b ? b[5] : null;
       let val = null, alt = null;
       if (P === '24h') val = a ? a.r1 : b ? b[0] : null;
@@ -1011,6 +1012,7 @@ const PK_SPOT = {
   }
 };
 async function loadPicker(force) {
+  loadStocks();
   if (PK.busy || (!force && PK.at && Date.now() - PK.at < 2*60e3)) { drawPicker(); return; }
   PK.busy = true; $('pkNote').textContent = 'Buscando as listas das corretoras…';
   const jobs = [];
@@ -1022,9 +1024,18 @@ async function loadPicker(force) {
   PK.at = Date.now(); PK.busy = false; drawPicker(); if (st.tab === 'favs') { drawFavs(); loadFavSummary(); }
 }
 /* junta as corretoras: volume somado, preço e variação da corretora com mais volume */
+/* ações tokenizadas (rTokens da Bitget, xStocks, Ondo e afins) ficam fora das listas de tokens */
+let STOCK = null;
+function loadStocks() { if (STOCK) return; STOCK = {set:new Set(), coins:null}; cmcData().then(j => { const c = j.coins || {}, tk = e => /tokeni[sz]ed|xstock|\(ondo\)|stock token/i.test((e[2] || '') + ' ' + (e[1] || '')); Object.entries(c).forEach(([s, l]) => { if (l && l.length && l.every(tk)) STOCK.set.add(s.toUpperCase()); }); STOCK.coins = new Set(Object.keys(c).map(s => s.toUpperCase())); if (PK.open) drawPicker(); if ($('ampT')) drawAmp(); }).catch(() => {}); }
+function isStock(b) {
+  if (!STOCK) return false; if (STOCK.set.has(b)) return true;
+  if (!STOCK.coins || !/^R[A-Z]{1,5}$/.test(b) || STOCK.coins.has(b)) return false;
+  const on = EXS.filter(ex => (PK.perp[ex] || []).some(x => x.b === b) || (PK.spot[ex] || []).some(x => x.b === b));
+  return on.length === 1 && on[0] === 'Bitget' && !(PK.perp.Bitget || []).some(x => x.b === b);
+}
 function merged(kind, only) {
   const M = new Map();
-  const add = (list, ex, k) => (list || []).forEach(x => { let m = M.get(x.b); if (!m) { m = {b:x.b, vol:0, top:0, p:null, chg:null, exs:[], fsum:0, fw:0}; M.set(x.b, m); }
+  const add = (list, ex, k) => (list || []).filter(x => !isStock(x.b)).forEach(x => { let m = M.get(x.b); if (!m) { m = {b:x.b, vol:0, top:0, p:null, chg:null, exs:[], fsum:0, fw:0}; M.set(x.b, m); }
     m.vol += x.vol || 0; if (x.f != null && x.vol) { m.fsum += x.f*x.vol; m.fw += x.vol; } if (!m.exs.includes(ex)) m.exs.push(ex); if ((x.vol || 0) > m.top) { m.top = x.vol; m.p = x.p; m.chg = x.chg; } });
   EXS.filter(ex => !only || only === 'all' || ex === only).forEach(ex => { if (kind !== 'spot') add(PK.perp[ex], ex); if (kind !== 'perp') add(PK.spot[ex], ex); });
   return [...M.values()];
@@ -1039,7 +1050,7 @@ function pickerRows() {
   if (M === 'spot') return {rows:merged('spot', E).sort((a, z) => z.vol - a.vol).slice(0, 10), note:`Top 10 por volume spot, ${onEx}.`};
   if (M === 'vol' || (M === 'ex' && !E)) return {rows:merged('all', E).sort((a, z) => z.vol - a.vol).slice(0, 10), note:`Top 10 por volume total (spot + perpétuo), ${onEx}.`};
   if (M === 'ex') {
-    const all = [...(PK.perp[PK.ex] || []).map(x => ({...x, k:'perp'})), ...(PK.spot[PK.ex] || []).map(x => ({...x, k:'spot'}))];
+    const all = [...(PK.perp[PK.ex] || []).map(x => ({...x, k:'perp'})), ...(PK.spot[PK.ex] || []).map(x => ({...x, k:'spot'}))].filter(x => !isStock(x.b));
     const M2 = new Map(); all.forEach(x => { const m = M2.get(x.b) || {b:x.b, vol:0, top:0}; m.vol += x.vol; if (x.vol > m.top) { m.top = x.vol; m.p = x.p; m.chg = x.chg; } M2.set(x.b, m); });
     const blocked = PK.perp[PK.ex] === null && PK.spot[PK.ex] === null;
     return {rows:[...M2.values()].sort((a, z) => z.vol - a.vol).slice(0, 10), note:blocked ? `Sem acesso à ${PK.ex} agora.` : `Top 10 por volume na ${PK.ex} (spot + perpétuo).`};
@@ -2787,7 +2798,7 @@ function drawVol2() {
     $('vlGauge').innerHTML = `<div class="gWrap"><div class="gCol">${gaugeSVG(g.score)}<div class="gTxt ${L[1]}">${L[0]}</div><div class="gCnt"><span class="neg">Venda ${g.C.s}</span><span class="warnc">Neutro ${g.C.n}</span><span class="pos">Compra ${g.C.b}</span></div>` +
       `<table class="vlT"><tbody>${row('Médias móveis', g.cm)}${row('Osciladores', g.co)}</tbody></table>` +
       `<details><summary class="dim">Ver cada indicador</summary><table class="vlT">${g.S.ma.concat(g.S.osc).map(x => `<tr><td>${x.n}</td><td>${Math.abs(x.v) >= 1e4 || x.n.startsWith('EMA') || x.n.startsWith('SMA') ? px(x.v) : br(x.v.toFixed(2))}</td><td class="${x.s > 0 ? 'pos' : x.s < 0 ? 'neg' : 'warnc'}">${x.s > 0 ? 'Compra' : x.s < 0 ? 'Venda' : 'Neutro'}</td></tr>`).join('')}</table></details>` +
-      `<div class="dim">Calculado com ${g.n || ''} candles de ${esc(V2.gtf)} da ${esc(g.ex)} ${g.m === 'perp' ? 'perpétuo' : 'spot'}${g.lt ? ', último aberto em ' + new Date(g.lt*1000).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : ''}.</div>` + `<table class="vlT gAll"><thead><tr><th>Tempo</th><th>Resultado</th><th>Venda</th><th>Neutro</th><th>Compra</th></tr></thead><tbody>${['5m','15m','1h','4h','1d','1w'].map(t => { const x = V2.g[t]; if (!x || x.err) return `<tr><td>${t}</td><td colspan="4" class="dim">${x ? 'sem gráfico' : 'calculando…'}</td></tr>`; const Lx = gLabel(x.score); return `<tr class="${t === V2.gtf ? 'cur' : ''}"><td>${t}</td><td class="${Lx[1]}">${Lx[0]}</td><td class="neg">${x.C.s}</td><td class="warnc">${x.C.n}</td><td class="pos">${x.C.b}</td></tr>`; }).join('')}</tbody></table></div><div class="gCol">${pv}</div></div>`; }
+      `<div class="dim">Calculado com ${g.n || ''} candles de ${esc(V2.gtf)} da ${esc(g.ex)} ${g.m === 'perp' ? 'perpétuo' : 'spot'}${g.lt ? ', último aberto em ' + new Date(g.lt*1000).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : ''}.</div>` + `</div><div class="gCol">${pv}</div></div>`; }
   const bk = V2.book, bookRow = (n, x) => { if (!x) return `<tr><td>${n}</td><td colspan="4" class="dim">Nenhuma das 6 corretoras mostrou o livro deste mercado para ${esc(st.sym)} agora.</td></tr>`;
     const cell = (b, a) => { const t = b + a || 1; return `<td><span class="bkBar"><i class="pos" style="width:${(b/t*100).toFixed(1)}%"></i><i class="neg" style="width:${(a/t*100).toFixed(1)}%"></i></span><span class="pos">${usd(b)}</span> x <span class="neg">${usd(a)}</span> <b class="${cls(b - a)}">${(b - a >= 0 ? '+' : '-') + usd(Math.abs(b - a))}</b></td>`; };
     return `<tr><td>${n}<div class="dim">${esc(x.ex)}</div></td>${cell(x.b2, x.a2)}${cell(x.b10, x.a10)}</tr>`; };
