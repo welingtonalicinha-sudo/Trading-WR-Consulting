@@ -982,9 +982,9 @@ $('ampT').addEventListener('click', e => { const b = e.target.closest('button[da
 
 
 /* ---------- seletor de tokens (campo do topo) ---------- */
-const PK = {mode:'perp', ex:'Binance', spot:{}, perp:{}, at:0, busy:false, open:false};
+const PK = {mode:'perp', ex:'all', spot:{}, perp:{}, at:0, busy:false, open:false};
 const PK_MODES = [['fav','Favoritos'],['perp','Perpétuo'],['spot','Spot'],['vol','Volume total'],['ex','Por corretora'],['up','Altas 24h'],['down','Quedas 24h'],['social','Social']];
-try { const s = JSON.parse(localStorage.getItem('pk-cfg') || '{}'); if (PK_MODES.some(m => m[0] === s.mode)) PK.mode = s.mode; if (EXS.includes(s.ex)) PK.ex = s.ex; } catch (e) {}
+try { const s = JSON.parse(localStorage.getItem('pk-cfg') || '{}'); if (PK_MODES.some(m => m[0] === s.mode)) PK.mode = s.mode; if (EXS.includes(s.ex) || s.ex === 'all') PK.ex = s.ex; } catch (e) {}
 const row = (b, p, chg, vol, f = null) => ({b, p, chg, vol, f});
 const PK_PERP = {
   Binance: async () => { const [t, pi] = await Promise.all([getJSON('https://fapi.binance.com/fapi/v1/ticker/24hr'), getJSON('https://fapi.binance.com/fapi/v1/premiumIndex').catch(() => [])]);
@@ -1022,22 +1022,22 @@ async function loadPicker(force) {
   PK.at = Date.now(); PK.busy = false; drawPicker(); if (st.tab === 'favs') { drawFavs(); loadFavSummary(); }
 }
 /* junta as corretoras: volume somado, preço e variação da corretora com mais volume */
-function merged(kind) {
+function merged(kind, only) {
   const M = new Map();
   const add = (list, ex, k) => (list || []).forEach(x => { let m = M.get(x.b); if (!m) { m = {b:x.b, vol:0, top:0, p:null, chg:null, exs:[], fsum:0, fw:0}; M.set(x.b, m); }
     m.vol += x.vol || 0; if (x.f != null && x.vol) { m.fsum += x.f*x.vol; m.fw += x.vol; } if (!m.exs.includes(ex)) m.exs.push(ex); if ((x.vol || 0) > m.top) { m.top = x.vol; m.p = x.p; m.chg = x.chg; } });
-  EXS.forEach(ex => { if (kind !== 'spot') add(PK.perp[ex], ex); if (kind !== 'perp') add(PK.spot[ex], ex); });
+  EXS.filter(ex => !only || only === 'all' || ex === only).forEach(ex => { if (kind !== 'spot') add(PK.perp[ex], ex); if (kind !== 'perp') add(PK.spot[ex], ex); });
   return [...M.values()];
 }
 function pickerRows() {
   const q = $('sym').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   const typing = PK.typed && q && q !== st.sym;
   if (typing) return {rows:merged('all').filter(x => x.b.startsWith(q)).sort((a, z) => z.vol - a.vol).slice(0, 10), note:`Tokens que começam com ${q}, pelo volume total.`};
-  const M = PK.mode;
+  const M = PK.mode, E = PK.ex && PK.ex !== 'all' ? PK.ex : null, onEx = E ? `na ${E}` : 'somando as 6 corretoras';
   if (M === 'fav') { const all = new Map(merged('all').map(x => [x.b, x])); return {rows:FAVS.map(b => ({b, ...(all.get(b) || {})})), note:FAVS.length ? 'Seus favoritos.' : 'Nenhum favorito ainda: use a estrela ao lado do token.'}; }
-  if (M === 'perp') return {rows:merged('perp').sort((a, z) => z.vol - a.vol).slice(0, 10), note:'Top 10 por volume de perpétuo, somando as 6 corretoras.'};
-  if (M === 'spot') return {rows:merged('spot').sort((a, z) => z.vol - a.vol).slice(0, 10), note:'Top 10 por volume spot, somando as 6 corretoras.'};
-  if (M === 'vol') return {rows:merged('all').sort((a, z) => z.vol - a.vol).slice(0, 10), note:'Top 10 por volume total (spot + perpétuo) nas 6 corretoras.'};
+  if (M === 'perp') return {rows:merged('perp', E).sort((a, z) => z.vol - a.vol).slice(0, 10), note:`Top 10 por volume de perpétuo, ${onEx}.`};
+  if (M === 'spot') return {rows:merged('spot', E).sort((a, z) => z.vol - a.vol).slice(0, 10), note:`Top 10 por volume spot, ${onEx}.`};
+  if (M === 'vol' || (M === 'ex' && !E)) return {rows:merged('all', E).sort((a, z) => z.vol - a.vol).slice(0, 10), note:`Top 10 por volume total (spot + perpétuo), ${onEx}.`};
   if (M === 'ex') {
     const all = [...(PK.perp[PK.ex] || []).map(x => ({...x, k:'perp'})), ...(PK.spot[PK.ex] || []).map(x => ({...x, k:'spot'}))];
     const M2 = new Map(); all.forEach(x => { const m = M2.get(x.b) || {b:x.b, vol:0, top:0}; m.vol += x.vol; if (x.vol > m.top) { m.top = x.vol; m.p = x.p; m.chg = x.chg; } M2.set(x.b, m); });
@@ -1045,8 +1045,8 @@ function pickerRows() {
     return {rows:[...M2.values()].sort((a, z) => z.vol - a.vol).slice(0, 10), note:blocked ? `Sem acesso à ${PK.ex} agora.` : `Top 10 por volume na ${PK.ex} (spot + perpétuo).`};
   }
   if (M === 'up' || M === 'down') {
-    const L = merged('perp').filter(x => x.chg != null && x.vol >= 5e6 && (M === 'up' ? x.chg > 0 : x.chg < 0));
-    return {rows:L.sort((a, z) => M === 'up' ? z.chg - a.chg : a.chg - z.chg).slice(0, 10), note:`Maiores ${M === 'up' ? 'altas' : 'quedas'} de perpétuo em 24h, só tokens com mais de US$ 5 mi de volume.`};
+    const L = merged('perp', E).filter(x => x.chg != null && x.vol >= 5e6 && (M === 'up' ? x.chg > 0 : x.chg < 0));
+    return {rows:L.sort((a, z) => M === 'up' ? z.chg - a.chg : a.chg - z.chg).slice(0, 10), note:`Maiores ${M === 'up' ? 'altas' : 'quedas'} de perpétuo em 24h ${E ? 'na ' + E : 'nas 6 corretoras'}, só tokens com mais de US$ 5 mi de volume.`};
   }
   if (M === 'social') {
     const all = new Map(merged('all').map(x => [x.b, x]));
@@ -1058,8 +1058,8 @@ function pickerRows() {
 function drawPicker() {
   if (!PK.open) return;
   $('pkModes').innerHTML = PK_MODES.map(([k, l]) => `<button data-mode="${k}" class="${k === PK.mode && !PK.typed ? 'on' : ''}">${l}</button>`).join('');
-  $('pkExBar').hidden = PK.mode !== 'ex';
-  if (!$('pkEx').options.length) $('pkEx').innerHTML = EXS.map(e => `<option>${e}</option>`).join('');
+  $('pkExBar').hidden = PK.mode === 'fav' || PK.mode === 'social' || !!PK.typed;
+  if (!$('pkEx').options.length) $('pkEx').innerHTML = '<option value="all">Todas as corretoras</option>' + EXS.map(e => `<option>${e}</option>`).join('');
   $('pkEx').value = PK.ex;
   const {rows, note} = pickerRows();
   $('pkList').innerHTML = '<thead><tr><th class="rnk">#</th><th></th><th class="name">Token</th><th>Preço</th><th>24h</th><th>Volume</th></tr></thead><tbody>' +
